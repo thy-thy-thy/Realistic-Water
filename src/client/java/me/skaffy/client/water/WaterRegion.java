@@ -1602,7 +1602,9 @@ public final class WaterRegion implements AutoCloseable {
 		}
 		boolean settled = this.material.isGranular() || this.material.isParticleOnly()
 			? this.lastAwake == 0
-			: WaterSettings.fluidRestTime > 0.0F && (!fed || this.fullWhileCalm()) && this.calmSeconds >= WaterSettings.fluidRestTime
+			: WaterSettings.fluidRestTime > 0.0F && (!fed || this.fullWhileCalm())
+				&& (this.calmSeconds >= WaterSettings.fluidRestTime
+					|| (this.lastAwake == 0 && this.lastWhitewaterCount == 0))
 				&& this.lastWhitewaterCount <= WaterSettings.fluidRestWhitewater && !this.heating();
 		return settled && this.initialized && this.lastAwakeFrame > this.wakeFrame
 			&& this.pending.isEmpty() && this.removals.isEmpty() && this.absorbQueue.isEmpty() && this.pendingShift == null

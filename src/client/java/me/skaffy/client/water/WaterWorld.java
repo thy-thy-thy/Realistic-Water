@@ -3280,8 +3280,8 @@ ByteBuffer b, int o, CameraRenderState camera, SkyRenderState sky, int width, in
 		float scatterDensity = (sea ? WaterSettings.oceanScatterDensity : lava ? WaterSettings.lavaScatterDensity : WaterSettings.scatterDensity) * glow;
 		putFloats(b, o + 544, scatterR, scatterG, scatterB, scatterDensity);
 		putFloats(b, o + 560, WaterSettings.wwRadius, WaterSettings.foamCoverage, WaterSettings.bubbleAlpha, WaterSettings.sprayAlpha);
-		putFloats(b, o + 4576, Mth.clamp(WaterSettings.foamMaxCoverage, 0.05F, 1.0F), 1.0F,
-			Mth.clamp(WaterSettings.normalSmoothing, 0.0F, 1.0F), 0.0F);
+		putFloats(b, o + 4576, Mth.clamp(WaterSettings.foamMaxCoverage, 0.05F, 1.0F), Math.max(WaterSettings.fluidRestTime, 0.0F),
+			Mth.clamp(WaterSettings.normalSmoothing, 0.0F, 1.0F), Math.max(WaterSettings.fluidRestSpeed, 0.01F));
 		putFloats(b, o + 4592, Mth.clamp(WaterSettings.lavaCrustStrength, 0.0F, 2.0F),
 			Mth.clamp(WaterSettings.lavaGlowStrength, 0.0F, 3.0F), Mth.clamp(WaterSettings.emberDensity, 0.0F, 3.0F), 0.0F);
 		int reflectionSteps = Math.max(0, WaterSettings.reflectionSteps);
