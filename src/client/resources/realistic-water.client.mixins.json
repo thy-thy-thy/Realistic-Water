@@ -1,0 +1,43 @@
+{
+	"required": true,
+	"package": "me.skaffy.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"AbstractBoatRendererMixin",
+		"RealisticBlockMinecraftMixin",
+		"RenderTypeFeatureRendererGrassMixin",
+		"EntityRendererJellyMixin",
+		"ScreenEffectRendererMixin",
+		"StagedDrawAccessor",
+		"BlockEntityRenderDistanceMixin",
+		"BlockLightEngineMixin",
+		"ClientChunkCacheGridMixin",
+		"CameraMixin",
+		"ClientLevelMixin",
+		"ClientPacketListenerMixin",
+		"DeltaTrackerTimerMixin",
+		"FogRendererAccessor",
+		"FrontendGpuDeviceAccessor",
+		"GameRendererMixin",
+		"LevelRendererMixin",
+		"LightEngineAccessor",
+		"LocalPlayerMixin",
+		"MinecraftMixin",
+		"MouseHandlerMixin",
+		"WeatherEffectRendererMixin",
+		"compat.VitrailPackChainMixin",
+		"compat.VitrailProgramTranslatorMixin",
+		"compat.VitrailShadowGeometryMixin",
+		"compat.VitrailSodiumVertexMixin",
+		"compat.VitrailTranslationCacheMixin",
+		"compat.VitrailWorldValuesMixin",
+		"BannerRendererMixin",
+		"CapeLayerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}
