@@ -605,7 +605,7 @@ void main() {
     float tag = p.pos.w;
     bool fluidRest = G.lookA.y > 0.0 && !heatOn() && !stickyLiquid() && !oceanOn();
     float rest = fluidRest ? p.vel.w : 0.0;
-    boolean frozen = false;
+    bool frozen = false;
     float temp = p.vel.w;
     bool freezing = heatOn() && G.freezeA.z > 0.0;
     if (freezing && G.freezeA.x > 0.5) {
