@@ -113,7 +113,8 @@ final class OceanSim {
 			return;
 		}
 		Vec3 cam = mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState.pos;
-		AABB range = new AABB(cam, cam).inflate(ENTITY_RANGE);
+		double entityRange = Math.min(ENTITY_RANGE, Math.max(8.0, WaterSettings.simLodRadius));
+		AABB range = new AABB(cam, cam).inflate(entityRange);
 		for (Entity e : level.getEntities((Entity) null, range, e -> !e.isSpectator())) {
 			if (e instanceof PrimedTnt tnt) {
 				this.disturbAt(tnt.getBoundingBox().inflate(TNT_REACH), true);
@@ -128,7 +129,7 @@ final class OceanSim {
 			}
 		}
 		for (WaterWorld.Pump pump : this.world.pumps(level)) {
-			if (pump.center().distanceToSqr(cam) < ENTITY_RANGE * ENTITY_RANGE) {
+			if (pump.center().distanceToSqr(cam) < entityRange * entityRange) {
 				this.disturbPump(pump);
 			}
 		}
@@ -183,6 +184,8 @@ final class OceanSim {
 			clusters.add(box);
 		}
 		clusters.sort(java.util.Comparator.comparingDouble(c -> sq((c[0] + c[2]) * 0.5 - cam.x) + sq((c[1] + c[3]) * 0.5 - cam.z)));
+		double lodSq = sq(Math.max(8.0, WaterSettings.simLodRadius));
+		clusters.removeIf(c -> sq((c[0] + c[2]) * 0.5 - cam.x) + sq((c[1] + c[3]) * 0.5 - cam.z) > lodSq);
 		while (clusters.size() > MAX_ZONES) {
 			clusters.removeLast();
 		}
@@ -224,7 +227,8 @@ final class OceanSim {
 			OceanZone o = r.ocean;
 			o.quietSeconds += frameDt;
 			boolean foamy = r.lastWhitewaterCount > FOAM_LEFT && o.quietSeconds < FOAM_LINGER;
-			if (!foamy && (r.lastOceanDeviation <= WaterSettings.oceanSnapDeviation || o.quietSeconds > MAX_LINGER)) {
+			boolean far = sq((o.x0 + o.x1) * 0.5 - cam.x) + sq((o.z0 + o.z1) * 0.5 - cam.z) > lodSq;
+			if (!foamy && (far || r.lastOceanDeviation <= WaterSettings.oceanSnapDeviation || o.quietSeconds > MAX_LINGER)) {
 				snapped.add(r);
 			}
 		}

@@ -265,6 +265,7 @@ public final class WaterWorld {
 	private int nextRegionId;
 	private int lastSteps;
 	private float lastDt;
+	private double simAcc;
 	private float smoothedFrameMs;
 	private boolean localPlayerFirst;
 	private int builtResolution = WaterSettings.resolution;
@@ -2373,7 +2374,13 @@ double x, double y, double z, float eighths) {
 		}
 
 		int steps = 0;
-		float stepDt = frameDt;
+		float stepDt = 0.0F;
+		int sandSteps = 0;
+		float sandDt = 0.0F;
+		int leafSteps = 0;
+		float leafDt = 0.0F;
+		int steamSteps = 0;
+		float steamDt = 0.0F;
 		if (!this.paused && !mc.isPaused()) {
 			float speed = fastest + WaterSettings.gravity * (WaterSettings.simulationStyle == 2 ? STYLE2_GRAVITY : 1.0F) * 0.15F;
 			int res = Math.max(1, WaterSettings.resolution);
@@ -2382,32 +2389,41 @@ double x, double y, double z, float eighths) {
 					res = Math.max(res, r.res);
 				}
 			}
-			int wanted = Math.max((int) Math.ceil(frameDt * speed * res / WaterSettings.cfl), (int) Math.ceil(frameDt / WaterSettings.maxDt));
-			steps = Mth.clamp(wanted, 1, clipDt != null ? WaterSettings.renderMaxStepsPerFrame : WaterSettings.maxStepsPerFrame);
-			stepDt = Math.min(frameDt / steps, WaterSettings.maxDt);
-		}
-		int sandSteps = 0;
-		float sandDt = frameDt;
-		if (!this.paused && !mc.isPaused()) {
-			int sandRes = resolutionFor(Material.SAND);
-			float limit = Math.min(WaterSettings.sandCfl / (sandRes * sandWaveSpeed()), 1.0F / (sandRes * Math.max(fastestSand, 1e-3F)));
-			int wanted = (int) Math.ceil(frameDt / limit);
-			sandSteps = Mth.clamp(wanted, 1, clipDt != null ? Integer.MAX_VALUE : Math.max(1, WaterSettings.sandMaxStepsPerFrame));
-			sandDt = Math.min(frameDt / sandSteps, limit);
-		}
-		int leafSteps = 0;
-		float leafDt = frameDt;
-		if (!this.paused && !mc.isPaused()) {
-			float limit = 0.5F / (resolutionFor(Material.LEAVES) * Math.max(fastestLeaf, 2.0F));
-			leafSteps = Mth.clamp((int) Math.ceil(frameDt / limit), 1, clipDt != null ? Integer.MAX_VALUE : Math.max(1, WaterSettings.leafMaxStepsPerFrame));
-			leafDt = Math.min(frameDt / leafSteps, limit);
-		}
-		int steamSteps = 0;
-		float steamDt = frameDt;
-		if (!this.paused && !mc.isPaused()) {
-			float limit = 0.5F / (resolutionFor(Material.STEAM) * Math.max(fastestSteam, 2.0F));
-			steamSteps = Mth.clamp((int) Math.ceil(frameDt / limit), 1, clipDt != null ? Integer.MAX_VALUE : Math.max(1, WaterSettings.leafMaxStepsPerFrame));
-			steamDt = Math.min(frameDt / steamSteps, limit);
+			float sandRes = resolutionFor(Material.SAND);
+			float sandLimit = Math.min(WaterSettings.sandCfl / (sandRes * sandWaveSpeed()), 1.0F / (sandRes * Math.max(fastestSand, 1e-3F)));
+			float leafLimit = 0.5F / (resolutionFor(Material.LEAVES) * Math.max(fastestLeaf, 2.0F));
+			float steamLimit = 0.5F / (resolutionFor(Material.STEAM) * Math.max(fastestSteam, 2.0F));
+			if (clipDt != null) {
+				int wanted = Math.max((int) Math.ceil(frameDt * speed * res / WaterSettings.cfl), (int) Math.ceil(frameDt / WaterSettings.maxDt));
+				steps = Mth.clamp(wanted, 1, WaterSettings.renderMaxStepsPerFrame);
+				stepDt = Math.min(frameDt / steps, WaterSettings.maxDt);
+				sandSteps = Mth.clamp((int) Math.ceil(frameDt / sandLimit), 1, Integer.MAX_VALUE);
+				sandDt = Math.min(frameDt / sandSteps, sandLimit);
+				leafSteps = Mth.clamp((int) Math.ceil(frameDt / leafLimit), 1, Integer.MAX_VALUE);
+				leafDt = Math.min(frameDt / leafSteps, leafLimit);
+				steamSteps = Mth.clamp((int) Math.ceil(frameDt / steamLimit), 1, Integer.MAX_VALUE);
+				steamDt = Math.min(frameDt / steamSteps, steamLimit);
+			} else {
+				// Fixed-rate physics: steps come from an accumulator at simRate instead of the frame rate, so a 120 fps
+				// screen dispatches the same number of simulation steps per second as a 30 fps one. Frames that do not
+				// cross a tick simply redraw the last state.
+				float fixedDt = 1.0F / Mth.clamp(WaterSettings.simRate, 10.0F, 60.0F);
+				this.simAcc = Math.min(this.simAcc + frameDt, 0.25);
+				int budget = (int) (this.simAcc / fixedDt);
+				this.simAcc -= budget * fixedDt;
+				float t = budget * fixedDt;
+				if (t > 0.0F) {
+					float fluidLimit = Math.min(WaterSettings.cfl / (speed * res), WaterSettings.maxDt);
+					steps = Mth.clamp(Math.max(budget, (int) Math.ceil(t / fluidLimit)), 1, WaterSettings.maxStepsPerFrame);
+					stepDt = Math.min(t / steps, fluidLimit);
+					sandSteps = Mth.clamp((int) Math.ceil(t / sandLimit), 1, Math.max(1, WaterSettings.sandMaxStepsPerFrame));
+					sandDt = Math.min(t / sandSteps, sandLimit);
+					leafSteps = Mth.clamp((int) Math.ceil(t / leafLimit), 1, Math.max(1, WaterSettings.leafMaxStepsPerFrame));
+					leafDt = Math.min(t / leafSteps, leafLimit);
+					steamSteps = Mth.clamp((int) Math.ceil(t / steamLimit), 1, Math.max(1, WaterSettings.leafMaxStepsPerFrame));
+					steamDt = Math.min(t / steamSteps, steamLimit);
+				}
+			}
 		}
 		this.lastSteps = steps;
 		this.lastDt = stepDt;
