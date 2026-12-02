@@ -135,6 +135,12 @@ public final class WaterSettingsInfo {
 			"The longest one simulation substep may be, in seconds. Smaller is smoother and more stable.");
 		integer("maxStepsPerFrame", "Max substeps per frame", Cost.HIGH, "Each substep is a full simulation step, about 15-40 GPU dispatches.", 1, 32,
 			"Upper limit on substeps per frame while playing. When the limit is hit the water runs in slow motion instead of going unstable.");
+		num("simRate", "Physics rate", Cost.HIGH, "The simulation runs at this rate instead of once per frame; higher means more steps per second.", 10, 60, 1,
+			"How many times per second water, lava and slime physics run, independent of your frame rate. On a 120 fps screen the GPU no longer "
+				+ "simulates 120 times a second; fast frames borrow the previous step so motion still looks smooth.");
+		num("simLodRadius", "Simulation detail radius", Cost.MEDIUM, "Only ocean water inside this radius runs the full simulation.", 8, 256, 4,
+			"Radius around you, in blocks, where the realistic ocean runs its full wave simulation. Farther ocean keeps its shape as a quiet "
+				+ "surface instead of simulating, so big oceans cost almost nothing until you swim near them.");
 		num("flipRatio", "FLIP ratio", Cost.NONE, LOOK, 0.8, 1, 0.001,
 			"How much particles keep their own motion (FLIP) versus taking the smoothed grid velocity (PIC). Higher is splashier and livelier, lower is calmer and thicker.");
 		num("volumeCorrection", "Volume correction", Cost.NONE, ONE_PASS, 0, 6, 0.1,
@@ -230,6 +236,11 @@ public final class WaterSettingsInfo {
 			"How visible underwater bubbles are.");
 		num("sprayAlpha", "Spray opacity", Cost.NONE, LOOK, 0, 1, 0.01,
 			"How visible spray droplets are.");
+		num("foamViolence", "Foam violence", Cost.LOW, "Higher thresholds spawn fewer whitewater particles per splash.", 0.5, 4, 0.05,
+			"How fast water must be moving to make foam and spray. Higher keeps foam only for violent impacts and waterfalls "
+				+ "instead of frothing over every ripple.");
+		num("foamMaxCoverage", "Foam cap", Cost.NONE, LOOK, 0.05, 1, 0.01,
+			"Cap on how white a patch of foam can get, so shallow froth stays subtle instead of turning into opaque paste.");
 
 		category("Surface mesh");
 		integer("surfaceSubdivision", "Surface subdivision", Cost.EXTREME, "Mesh voxels grow with the cube of this: 2 to 3 is about 3.4x the surface work.", 1, 4,
@@ -298,6 +309,9 @@ public final class WaterSettingsInfo {
 				+ "showing dark deep water there. Off shows what is above the surface everywhere.");
 		num("surfaceSmoothing", "Surface smoothing", Cost.LOW, "Wider smoothing reads more neighbours per pixel.", 0, 1, 0.01,
 			"How much the surface normals are smoothed. Higher is glassier, lower shows more of the particle shapes.");
+		num("normalSmoothing", "Neighbour normal blur", Cost.NONE, "Blurs four neighbouring pixels per surface pixel.", 0, 1, 0.01,
+			"Blends each water or lava normal with its neighbours when they are at the same depth, so bumpy particle normals read as one "
+				+ "smooth sheet without smearing the shore edge. 0 turns it off.");
 		num("detailStrength", "Ripple strength", Cost.NONE, LOOK, 0, 2, 0.01,
 			"Strength of the small procedural ripples on the surface.");
 		num("detailScale", "Ripple scale", Cost.NONE, LOOK, 0.5, 20, 0.1,
@@ -367,6 +381,12 @@ public final class WaterSettingsInfo {
 			"How full of lava a block must be before touching water turns it to cobblestone. Lower reacts to thin lava.");
 		num("lavaMixWaterMin", "Mix: water needed", Cost.NONE, "Doesn't change the cost.", 0.01, 1, 0.01,
 			"How full of water a block must be to cool the lava next to it. Lower lets a few drops make stone.");
+		num("lavaCrustStrength", "Crust strength", Cost.NONE, LOOK, 0, 2, 0.01,
+			"How dark and widespread the cooled basaltic crust plates are on slow lava surfaces. Higher covers more of the surface in dark rock.");
+		num("lavaGlowStrength", "Molten glow", Cost.NONE, LOOK, 0, 3, 0.01,
+			"Brightness of the incandescent veins through the crust. Above 1 the glow exceeds screen brightness so bloom and pack glow pick it up like real HDR lava.");
+		num("emberDensity", "Ember density", Cost.LOW, "Floating sparks above hot lava; culled when none are near.", 0, 3, 0.05,
+			"How many glowing embers float above active hot lava. 0 turns them off.");
 
 		category("Fire");
 		toggle("fire", "Realistic fire", Cost.LOW, "Scans loaded chunks for lit realistic fire sources.",

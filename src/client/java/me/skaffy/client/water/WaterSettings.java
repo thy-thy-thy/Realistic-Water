@@ -112,6 +112,14 @@ public final class WaterSettings {
 	public static float foamBubbleSize = 0.05F;
 	public static float bubbleAlpha = 0.25F;
 	public static float sprayAlpha = 0.35F;
+	public static float foamMaxCoverage = 0.75F;
+	public static float foamViolence = 1.15F;
+	public static float normalSmoothing = 0.55F;
+	public static float lavaCrustStrength = 1.0F;
+	public static float lavaGlowStrength = 1.25F;
+	public static float emberDensity = 1.0F;
+	public static float simRate = 30.0F;
+	public static float simLodRadius = 48.0F;
 
 	public static float sourceFill = 0.9F;
 	public static boolean bucketMakesSource = false;

@@ -226,9 +226,13 @@ public final class GrassRenderer implements AutoCloseable {
 		Desc stateDesc = Desc.ssbo(this.state);
 
 		long floorSlot = (long) grass.floorBits.length * 4L;
-		this.step.bind(cb, ubo, paramDesc, blockDesc, stateDesc, Desc.ssbo(this.grabBuf), Desc.ssbo(this.flow), Desc.ssbo(this.floor, ring * floorSlot, floorSlot));
-		this.step.dispatch(cb, ComputeProgram.groups(totalUnits, 128), 1, 1);
-		Vk.barrier(cb);
+		boolean idle = !fresh && this.grabStage == 0 && colliders.isEmpty()
+			&& WaterSettings.grassWind * weather <= 0.0F;
+		if (!idle) {
+			this.step.bind(cb, ubo, paramDesc, blockDesc, stateDesc, Desc.ssbo(this.grabBuf), Desc.ssbo(this.flow), Desc.ssbo(this.floor, ring * floorSlot, floorSlot));
+			this.step.dispatch(cb, ComputeProgram.groups(totalUnits, 128), 1, 1);
+			Vk.barrier(cb);
+		}
 		GrassPack.get().stepped(new GrassPack.Frame(this.params, ring * PARAMS_BYTES, PARAMS_BYTES, this.blocks[ring], need, this.state, totalUnits,
 			style, bx, by, bz));
 		if (GrassPack.active()) {

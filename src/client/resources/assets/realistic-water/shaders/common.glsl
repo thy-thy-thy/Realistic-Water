@@ -97,6 +97,10 @@ layout(std140, set = 0, binding = 0) uniform Globals {
     vec4 liquidC;
     vec4 liquidD;
     vec4 liquidE;
+    // Extra look tuning: lookA = foam cap, foam alpha scale, bilateral normal smoothing, spare.
+    // lookB = lava crust strength, lava glow strength, ember density, spare.
+    vec4 lookA;
+    vec4 lookB;
 } G;
 
 #define SPLIT_FINE uint(G.split.x)

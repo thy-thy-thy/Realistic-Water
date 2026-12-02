@@ -123,7 +123,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 public final class WaterWorld {
 	private static final WaterWorld INSTANCE = new WaterWorld();
 	static final int UBO_SLOT = 8192;
-	static final int UBO_SIZE = 4576;
+	static final int UBO_SIZE = 4640;
 	static final float LATENT_FREEZE = 79.8F;
 	static final float PARTICLES_PER_CELL = 8.0F;
 	static final float SAND_POISSON = 0.3F;
@@ -3004,7 +3004,8 @@ double x, double y, double z, float eighths) {
 		putFloats(b, o + 112, WaterSettings.wwTrappedAirRate, WaterSettings.wwWaveCrestRate, WaterSettings.wwEnergyMin, WaterSettings.wwEnergyMax);
 		putFloats(b, o + 128, WaterSettings.wwTrappedAirMin, WaterSettings.wwTrappedAirMax, WaterSettings.wwWaveCrestMin, WaterSettings.wwWaveCrestMax);
 		putFloats(b, o + 144, WaterSettings.wwFoamLifeMin, WaterSettings.wwFoamLifeMax, WaterSettings.wwBubbleBuoyancy, WaterSettings.wwBubbleDrag);
-		putFloats(b, o + 160, WaterSettings.wwSprayDrag, WaterSettings.wwSprayThreshold, WaterSettings.wwBubbleThreshold, WaterSettings.wwMaxPerParticle);
+		putFloats(b, o + 160, WaterSettings.wwSprayDrag, WaterSettings.wwSprayThreshold * WaterSettings.foamViolence,
+			WaterSettings.wwBubbleThreshold * WaterSettings.foamViolence, WaterSettings.wwMaxPerParticle);
 
 		boolean sea = r.ocean != null;
 		float glint = this.writeLook(b, o, camera, sky, width, height, lava, slime, sand, leaves, h, sea);
@@ -3263,6 +3264,10 @@ ByteBuffer b, int o, CameraRenderState camera, SkyRenderState sky, int width, in
 		float scatterDensity = (sea ? WaterSettings.oceanScatterDensity : lava ? WaterSettings.lavaScatterDensity : WaterSettings.scatterDensity) * glow;
 		putFloats(b, o + 544, scatterR, scatterG, scatterB, scatterDensity);
 		putFloats(b, o + 560, WaterSettings.wwRadius, WaterSettings.foamCoverage, WaterSettings.bubbleAlpha, WaterSettings.sprayAlpha);
+		putFloats(b, o + 4576, Mth.clamp(WaterSettings.foamMaxCoverage, 0.05F, 1.0F), 1.0F,
+			Mth.clamp(WaterSettings.normalSmoothing, 0.0F, 1.0F), 0.0F);
+		putFloats(b, o + 4592, Mth.clamp(WaterSettings.lavaCrustStrength, 0.0F, 2.0F),
+			Mth.clamp(WaterSettings.lavaGlowStrength, 0.0F, 3.0F), Mth.clamp(WaterSettings.emberDensity, 0.0F, 3.0F), 0.0F);
 		int reflectionSteps = Math.max(0, WaterSettings.reflectionSteps);
 		putFloats(b, o + 4448, reflectionSteps, reflectionGrowth(reflectionSteps), (lava ? WaterSettings.lavaRealisticTexture : WaterSettings.waterStyle == 2 && !slime) ? 1.0F : 0.0F, 0.0F);
 		putFloats(b, o + 4144, camera.fogData.environmentalStart, camera.fogData.environmentalEnd, camera.fogData.renderDistanceStart,

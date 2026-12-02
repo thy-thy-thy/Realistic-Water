@@ -237,15 +237,39 @@ vec3 sunSpecular(vec3 n, vec3 V, float footprint, float extraRough) {
 
 float vnoise(vec3 p);
 
+const vec2 SMOOTH_DIR[4] = vec2[](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0));
+
+// Bilateral depth/normal blur: blend in neighbouring fluid normals only when their depth matches,
+// so lumpy particle normals smooth out without bleeding background surfaces across the water edge.
+vec3 bilateralNormal(vec2 uv, vec3 n, float fd) {
+    float strength = G.lookA.z;
+    if (strength <= 0.0) {
+        return n;
+    }
+    vec2 texel = G.screen.zw;
+    vec3 sum = n;
+    float weight = 1.0;
+    for (int k = 0; k < 4; k++) {
+        vec4 g = texture(gbuffer, clamp(uv + SMOOTH_DIR[k] * texel, vec2(0.0), vec2(1.0)));
+        float nd = g.w;
+        if (nd > 0.0 && abs(nd - fd) < max(fd * 0.05, 0.25)) {
+            float w = exp(-abs(nd - fd) * 8.0);
+            sum += normalize(g.xyz) * w;
+            weight += w;
+        }
+    }
+    return normalize(mix(n, sum / weight, strength));
+}
+
 vec3 lavaTexture(vec3 world, float footprint) {
     float t = G.simB.z;
     vec3 p = world * 1.1 + vec3(0.0, t * 0.02, 0.0);
     vec3 warp = vec3(vnoise(p * 0.8 + 3.1), vnoise(p * 0.8 + 11.7), vnoise(p * 0.8 + 27.3)) - 0.5;
     p += warp * 0.9;
     float broad = 0.6 * vnoise(p) + 0.28 * vnoise(p * 2.1 + 5.0) + 0.12 * vnoise(p * 4.3 + 9.0);
-    float crust = smoothstep(0.48, 0.68, broad);
+    float crust = clamp(smoothstep(0.48, 0.68, broad) * G.lookB.x, 0.0, 1.0);
     float vein = 1.0 - abs(2.0 * vnoise(p * 2.6 + warp * 1.5 + vec3(0.0, t * 0.05, 0.0)) - 1.0);
-    vein = pow(vein, 5.0) * (1.0 - 0.6 * crust);
+    vein = pow(vein, 5.0) * (1.0 - 0.6 * crust) * (0.7 + 0.8 * G.lookB.y);
     float speckle = vnoise(p * 9.0);
     vec3 tex = mix(vec3(1.12, 1.08, 1.0), vec3(0.42, 0.3, 0.22), crust) * (0.88 + 0.24 * speckle)
         + vec3(0.9, 0.75, 0.35) * vein;
@@ -260,15 +284,17 @@ vec3 shadeAboveLava(vec2 uv, vec3 n, float fd, float ambient) {
     float footprint = pixelFootprint(fd);
     vec3 wrinkled = rippleNormal(n, P, footprint);
     n = normalize(mix(n, wrinkled, smoothstep(0.0, 0.2, dot(wrinkled, V))));
+    n = bilateralNormal(uv, n, fd);
     float path = max(thicknessAt(uv), 0.0) * G.waterA.y;
-    vec3 glow = (gCustomSet ? gCustomScatter : G.scatter.rgb) * (1.4 + ambient);
+    vec3 glow = (gCustomSet ? gCustomScatter : G.scatter.rgb) * (1.4 + ambient) * (0.9 + 0.6 * G.lookB.y);
     if (G.perfA.z > 0.5) {
         glow *= lavaTexture(G.misc.yzw + (G.invView * vec4(P, 1.0)).xyz, footprint);
     }
     vec3 core = glow * (1.0 - exp(-G.scatter.w * path * 0.45));
     float fresnel = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 2.0);
     vec3 rim = glow * fresnel * 0.85;
-    return core + rim + sunSpecular(n, V, footprint, 0.0) * vec3(1.0, 0.65, 0.25);
+    // Keep lava above 1.0 so HDR bloom and pack glow passes pick up the molten veins.
+    return (core + rim + sunSpecular(n, V, footprint, 0.0) * vec3(1.0, 0.65, 0.25)) * (1.0 + 0.35 * G.lookB.y);
 }
 
 const vec3 STYLE2_ABSORB = vec3(0.11, 0.022, 0.012);
@@ -360,8 +386,8 @@ vec3 shadeStyle2Water(vec2 uv, vec3 P, vec3 V, vec3 n, float fd, float footprint
     float NoV = max(dot(n, V), 0.0);
     float body = pc.sea > 0.5 ? 1.0
         : smoothstep(0.0, 0.03, thickness) * mix(0.35, 1.0, smoothstep(0.05, 0.6, thickness * max(NoV, 0.1)));
-    // Stronger BSL-like grazing Fresnel curve so ocean mirrors cliffs & sky smoothly
-    float F = (0.025 + (max(1.0 - lostRough, 0.025) - 0.025) * pow(1.0 - NoV, 4.2)) * body;
+    // Schlick Fresnel with a roughness-fed F0 so grazing angles mirror sky and cliffs crisply
+    float F = (0.025 + max(0.975 - lostRough, 0.0) * pow(1.0 - NoV, 5.0)) * body;
     vec3 color = mix(water, reflection, clamp(F, 0.0, 0.96));
 
     vec3 L = normalize(G.sunDir.xyz);
@@ -399,6 +425,7 @@ vec3 shadeAboveWater(vec2 uv, vec3 n, float fd, float sceneDist, float ambient, 
     float stretched = footprint / max(abs(dot(n, V)), 0.02);
     vec3 wrinkled = rippleNormal(n, P, stretched);
     n = normalize(mix(n, wrinkled, smoothstep(0.0, 0.15, dot(wrinkled, V))));
+    n = bilateralNormal(uv, n, fd);
     float lostRough = pc.sea > 0.5 ? length(vec2(gSeaRough, gRippleLost * G.shadeA.x)) : 0.0;
 
     vec2 offset = n.xy * G.waterA.z * clamp(thickness, 0.0, 2.0) / max(fd, 1.0);
@@ -432,7 +459,7 @@ vec3 shadeAboveWater(vec2 uv, vec3 n, float fd, float sceneDist, float ambient, 
     vec3 horizonSky = mix(skyColor(Rw), mix(G.fogColor.rgb, G.skyColor.rgb, 0.35), 0.35);
     vec3 reflection = mix(horizonSky * mix(lightColor * 0.3, vec3(1.0), skyVisible), ssr, hit);
     float NoV = clamp(dot(n, V), 0.0, 1.0);
-    float F = 0.025 + (max(1.0 - lostRough, 0.025) - 0.025) * pow(1.0 - NoV, 4.2);
+    float F = 0.025 + max(0.975 - lostRough, 0.0) * pow(1.0 - NoV, 5.0);
     return mix(water, reflection, clamp(F, 0.0, 0.96)) + sunSpecular(n, V, footprint, lostRough) * smoothstep(0.5, 0.95, bs.y);
 }
 
@@ -834,7 +861,7 @@ vec3 shadePixel(vec2 uv) {
             liquidDepth = clip.z / clip.w;
         }
         if (foam.a > 1e-4) {
-            float coverage = min(1.0 - exp(-foam.a * G.foamA.y), 0.9);
+            float coverage = min(1.0 - exp(-foam.a * G.foamA.y), G.lookA.x > 0.0 ? G.lookA.x : 0.9);
             vec3 foamColor = mix(foam.rgb / foam.a, gCustomColor, 0.25);
             liquid = mix(liquid, foamColor * vanillaLight(hasFluid && matTagged ? surfaceLight : vec2(0.0, 1.0)), coverage);
         }
@@ -909,7 +936,7 @@ vec3 shadePixel(vec2 uv) {
 
     if (foam.a > 1e-4) {
         vec3 foamColor = style2() && !lavaPass ? STYLE2_FOAM : foam.rgb / foam.a;
-        float coverage = min(1.0 - exp(-foam.a * G.foamA.y), 0.9);
+        float coverage = min(1.0 - exp(-foam.a * G.foamA.y), G.lookA.x > 0.0 ? G.lookA.x : 0.9);
         vec4 foamSurface = texture(foamSurfaceTex, uv);
         float surface = clamp(foamSurface.r / foam.a, 0.0, 1.0);
         if (hasFluid && !underwater) {
