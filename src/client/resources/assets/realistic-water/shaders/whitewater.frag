@@ -28,7 +28,11 @@ void main() {
     float type = vData.y;
     float a = vData.z;
     vec3 color = vec3(1.0);
-    if (type > 2.5) {
+    if (type > 4.5) {
+        float spark = clamp(vData.x, 0.0, 1.0);
+        a *= 0.8 * exp(-2.2 * r2) * spark;
+        color = mix(vec3(0.95, 0.3, 0.06), vec3(1.0, 0.85, 0.4), spark) * (1.6 + 0.7 * G.lookB.y);
+    } else if (type > 2.5) {
         float rim = smoothstep(0.55, 1.0, r2);
         float spot = 1.0 - smoothstep(0.0, 0.08, dot(vUV - vec2(-0.35, 0.4), vUV - vec2(-0.35, 0.4)));
         a *= 0.08 + 0.55 * rim + 0.6 * spot;
@@ -54,7 +58,7 @@ void main() {
             a *= 0.15;
         }
         a *= exp(-myDist * G.scatter.w * G.misc.x * 2.0);
-    } else if (fd > 0.0 && myDist > fd + 0.08) {
+    } else if (type < 4.5 && fd > 0.0 && myDist > fd + 0.08) {
         submerged = myDist - fd;
         float path = submerged * G.misc.x;
         color *= exp(-G.absorb.rgb * path);

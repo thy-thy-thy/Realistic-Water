@@ -387,6 +387,8 @@ public final class WaterSettingsInfo {
 			"Brightness of the incandescent veins through the crust. Above 1 the glow exceeds screen brightness so bloom and pack glow pick it up like real HDR lava.");
 		num("emberDensity", "Ember density", Cost.LOW, "Floating sparks above hot lava; culled when none are near.", 0, 3, 0.05,
 			"How many glowing embers float above active hot lava. 0 turns them off.");
+		num("lavaViscosity", "Lava viscosity", Cost.NONE, "Damps lava velocity every physics step; high values ooze and pile thickly.", 0, 5, 0.1,
+			"How thick lava flows. Higher makes lava ooze slowly and pile up on the ground instead of running thin.");
 
 		category("Fire");
 		toggle("fire", "Realistic fire", Cost.LOW, "Scans loaded chunks for lit realistic fire sources.",

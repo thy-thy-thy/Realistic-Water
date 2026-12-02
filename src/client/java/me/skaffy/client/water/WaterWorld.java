@@ -3026,6 +3026,22 @@ double x, double y, double z, float eighths) {
 		boolean sea = r.ocean != null;
 		float glint = this.writeLook(b, o, camera, sky, width, height, lava, slime, sand, leaves, h, sea);
 		b.putFloat(o + 4460, WaterSettings.simulationStyle == 2 && !sea ? 1.0F : 0.0F);
+		if (lava && r.boxWorld != null) {
+			int[] wb = r.boxWorld;
+			double cx = (wb[0] + wb[3]) / (2.0 * r.res);
+			double cy = (wb[1] + wb[4]) / (2.0 * r.res);
+			double cz = (wb[2] + wb[5]) / (2.0 * r.res);
+			Vec3 cp = camera.pos;
+			double lod = Math.max(8.0, WaterSettings.simLodRadius) * 2.5;
+			boolean emberNear = (cx - cp.x) * (cx - cp.x) + (cy - cp.y) * (cy - cp.y) + (cz - cp.z) * (cz - cp.z) < lod * lod;
+			float activity = Mth.clamp(r.lastMaxSpeed / r.res / Math.max(0.25F, WaterSettings.lavaMaxSpeed), 0.0F, 1.0F);
+			if (r.heating()) {
+				activity = Math.min(1.0F, activity + 0.35F);
+			}
+			putFloats(b, o + 4592, Mth.clamp(WaterSettings.lavaCrustStrength * (1.1F - 0.5F * activity), 0.0F, 2.0F),
+				Mth.clamp(WaterSettings.lavaGlowStrength * (0.7F + 0.6F * activity), 0.0F, 3.0F),
+				emberNear ? Mth.clamp(WaterSettings.emberDensity, 0.0F, 3.0F) : 0.0F, Mth.clamp(WaterSettings.lavaViscosity, 0.0F, 5.0F));
+		}
 		Vec3 cam = camera.pos;
 		putFloats(b, o + 432, (float) (r.ox - cam.x), (float) (r.oy - cam.y), (float) (r.oz - cam.z), h);
 		putFloats(b, o + 3136, (float) (cam.x - r.ox) * res, (float) (cam.y - r.oy) * res, (float) (cam.z - r.oz) * res, res);
@@ -3283,7 +3299,8 @@ ByteBuffer b, int o, CameraRenderState camera, SkyRenderState sky, int width, in
 		putFloats(b, o + 4576, Mth.clamp(WaterSettings.foamMaxCoverage, 0.05F, 1.0F), Math.max(WaterSettings.fluidRestTime, 0.0F),
 			Mth.clamp(WaterSettings.normalSmoothing, 0.0F, 1.0F), Math.max(WaterSettings.fluidRestSpeed, 0.01F));
 		putFloats(b, o + 4592, Mth.clamp(WaterSettings.lavaCrustStrength, 0.0F, 2.0F),
-			Mth.clamp(WaterSettings.lavaGlowStrength, 0.0F, 3.0F), Mth.clamp(WaterSettings.emberDensity, 0.0F, 3.0F), 0.0F);
+			Mth.clamp(WaterSettings.lavaGlowStrength, 0.0F, 3.0F), Mth.clamp(WaterSettings.emberDensity, 0.0F, 3.0F),
+			Mth.clamp(WaterSettings.lavaViscosity, 0.0F, 5.0F));
 		int reflectionSteps = Math.max(0, WaterSettings.reflectionSteps);
 		putFloats(b, o + 4448, reflectionSteps, reflectionGrowth(reflectionSteps), (lava ? WaterSettings.lavaRealisticTexture : WaterSettings.waterStyle == 2 && !slime) ? 1.0F : 0.0F, 0.0F);
 		putFloats(b, o + 4144, camera.fogData.environmentalStart, camera.fogData.environmentalEnd, camera.fogData.renderDistanceStart,

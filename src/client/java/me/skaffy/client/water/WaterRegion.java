@@ -1596,6 +1596,12 @@ public final class WaterRegion implements AutoCloseable {
 		return this.material.usesWhitewater() && (this.ocean != null ? WaterSettings.oceanWhitewater : WaterSettings.whitewater);
 	}
 
+	// Lava emits GPU sparks through the whitewater draw pass even though foam itself is off for lava.
+	boolean lavaEmbers() {
+		return this.material == Material.LAVA && WaterSettings.emberDensity > 0.0F && this.initialized
+			&& this.whitewater[this.wwCur] != null;
+	}
+
 	boolean dormant(boolean fed) {
 		if (this.ocean != null) {
 			return false;

@@ -117,6 +117,7 @@ public final class WaterSettings {
 	public static float normalSmoothing = 0.55F;
 	public static float lavaCrustStrength = 1.0F;
 	public static float lavaGlowStrength = 1.25F;
+	public static float lavaViscosity = 0.8F;
 	public static float emberDensity = 1.0F;
 	public static float simRate = 30.0F;
 	public static float simLodRadius = 48.0F;

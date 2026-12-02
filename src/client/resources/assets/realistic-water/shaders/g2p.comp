@@ -537,13 +537,19 @@ void emitWhitewater(uint id, vec3 x, vec3 v) {
     if (!inBox(c)) {
         return;
     }
-    vec2 pot = potential[cellIndex(c)];
     float speed = length(v) * CELL_H;
-    float energy = 0.5 * speed * speed;
-    float iTA = clampPhi(pot.x, G.wwB.x, G.wwB.y);
-    float iWC = clampPhi(pot.y * CELL_H, G.wwB.z, G.wwB.w);
-    float iK = clampPhi(energy, G.wwA.z, G.wwA.w);
-    float amount = iK * (G.wwA.x * iTA + G.wwA.y * iWC) * DT;
+    bool ember = isLava() && G.lookB.z > 0.0;
+    float amount;
+    if (ember) {
+        amount = G.lookB.z * clamp(speed - 0.4, 0.0, 4.0) * DT * 0.6;
+    } else {
+        vec2 pot = potential[cellIndex(c)];
+        float energy = 0.5 * speed * speed;
+        float iTA = clampPhi(pot.x, G.wwB.x, G.wwB.y);
+        float iWC = clampPhi(pot.y * CELL_H, G.wwB.z, G.wwB.w);
+        float iK = clampPhi(energy, G.wwA.z, G.wwA.w);
+        amount = iK * (G.wwA.x * iTA + G.wwA.y * iWC) * DT;
+    }
     amount *= max(0.0, 1.0 - float(wwCount[cellIndex(c)]) / float(max(G.flags.w, 1)));
     if (amount <= 0.0) {
         return;
@@ -559,7 +565,12 @@ void emitWhitewater(uint id, vec3 x, vec3 v) {
         vec3 offset = randInSphere(seed) * 0.6;
         float life = mix(G.wwC.x, G.wwC.y, rand(seed));
         vec3 jitter = randInSphere(seed) * 0.15 * length(v);
-        wwDst[o] = Particle(vec4(x + offset, life), vec4(v + jitter, 1.0));
+        if (ember) {
+            wwDst[o] = Particle(vec4(x + offset * 0.5, mix(0.35, 0.9, rand(seed))),
+                vec4(v * 0.35 + vec3(0.0, 0.9 + rand(seed) * 0.7, 0.0) + jitter, 5.0));
+        } else {
+            wwDst[o] = Particle(vec4(x + offset, life), vec4(v + jitter, 1.0));
+        }
     }
 }
 
@@ -617,6 +628,11 @@ void main() {
         }
         v = mix(uNew, v + (uNew - uOld), flip);
         dx = DT * sampleVel(x + 0.5 * DT * uNew);
+        if (isLava() && G.lookB.w > 0.0) {
+            float damp = 1.0 / (1.0 + G.lookB.w * DT);
+            v *= damp;
+            dx *= damp;
+        }
         if (!wasIce && !waterFilm(x, v, dx, tag)) {
             return;
         }
@@ -768,7 +784,7 @@ void main() {
         atomicMax(counters[12], hi.y);
         atomicMax(counters[13], hi.z);
     }
-    if (pc.b.y != 0 && gridded) {
+    if (gridded && (pc.b.y != 0 || (isLava() && G.lookB.z > 0.0))) {
         emitWhitewater(i, xn, v);
     }
 }

@@ -197,7 +197,7 @@ public final class WaterRenderer implements AutoCloseable {
 		GraphicsProgram.begin(cb, w, h, this.foam.view, new float[]{0, 0, 0, 0}, this.foamSurface.view, new float[]{0, 0, 0, 0}, 0L);
 		for (Body body : bodies) {
 			WaterRegion r = body.region();
-			if (!r.whitewaterOn() || r.ocean != null && PackFoam.active()) {
+			if (!r.whitewaterOn() && !r.lavaEmbers() || r.ocean != null && PackFoam.active()) {
 				continue;
 			}
 			this.whitewaterProgram.bind(cb, body.ubo(), r.currentWhitewater().part0(), depthTex, Desc.tex(this.gbuffer, this.nearest.handle), view,
