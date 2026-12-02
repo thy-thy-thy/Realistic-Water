@@ -44,6 +44,8 @@ public final class RainSystem implements AutoCloseable {
 	public record Kicks(VkBuf events, int originX, int originZ, int capacity) {
 	}
 	private static final int REFRESH_PER_TICK = 512;
+	/** Recorded frames of splash simulation to keep after rain stops, so airborne droplets finish their arc. */
+	private static final int SPLASH_TAIL = 90;
 	private static final float SPAWN_ABOVE = 22.0F;
 	private static final float BELOW = 14.0F;
 	private static final int ORIGIN_DRIFT = 512;
@@ -71,6 +73,8 @@ public final class RainSystem implements AutoCloseable {
 	private double time;
 	private long lastNanos;
 	private int seed = 1;
+	/** Frames of splash simulation left after rain stops, so droplets finish falling instead of freezing mid-air. */
+	private int splashTail;
 	private final VkBuf[] events = new VkBuf[Vk.FRAME_RING];
 	private final int[][] eventOrigin = new int[Vk.FRAME_RING][];
 	private int lastSlot = -1;
@@ -289,20 +293,23 @@ public final class RainSystem implements AutoCloseable {
 		Desc u = Desc.ubo(this.ubo, o, UBO_BYTES);
 
 		Vk.barrier(cb);
-		me.skaffy.client.trees.TreeRenderer.RainView trees = me.skaffy.client.trees.TreeRenderer.rainView();
-		if (trees != null) {
-			this.stepTrees.bind(cb, u, Desc.ssbo(this.drops), Desc.ssbo(this.splashes), Desc.ssbo(this.cursor), Desc.ssbo(this.columns),
-				Desc.ssbo(this.events[slot]), trees.params(), trees.blocks(), trees.table(), trees.motion());
-			this.stepTrees.dispatch(cb, ComputeProgram.groups(this.capacity, 256), 1, 1);
-		} else {
-			this.step.bind(cb, u, Desc.ssbo(this.drops), Desc.ssbo(this.splashes), Desc.ssbo(this.cursor), Desc.ssbo(this.columns),
-				Desc.ssbo(this.events[slot]));
-			this.step.dispatch(cb, ComputeProgram.groups(this.capacity, 256), 1, 1);
+		if (alive > 0 || this.splashTail > 0) {
+			this.splashTail = alive > 0 ? SPLASH_TAIL : this.splashTail - 1;
+			me.skaffy.client.trees.TreeRenderer.RainView trees = me.skaffy.client.trees.TreeRenderer.rainView();
+			if (trees != null) {
+				this.stepTrees.bind(cb, u, Desc.ssbo(this.drops), Desc.ssbo(this.splashes), Desc.ssbo(this.cursor), Desc.ssbo(this.columns),
+					Desc.ssbo(this.events[slot]), trees.params(), trees.blocks(), trees.table(), trees.motion());
+				this.stepTrees.dispatch(cb, ComputeProgram.groups(this.capacity, 256), 1, 1);
+			} else {
+				this.step.bind(cb, u, Desc.ssbo(this.drops), Desc.ssbo(this.splashes), Desc.ssbo(this.cursor), Desc.ssbo(this.columns),
+					Desc.ssbo(this.events[slot]));
+				this.step.dispatch(cb, ComputeProgram.groups(this.capacity, 256), 1, 1);
+			}
+			Vk.barrier(cb);
+			this.splashStep.bind(cb, u, Desc.ssbo(this.splashes));
+			this.splashStep.dispatch(cb, ComputeProgram.groups(this.splashCapacity, 256), 1, 1);
+			Vk.barrier(cb);
 		}
-		Vk.barrier(cb);
-		this.splashStep.bind(cb, u, Desc.ssbo(this.splashes));
-		this.splashStep.dispatch(cb, ComputeProgram.groups(this.splashCapacity, 256), 1, 1);
-		Vk.barrier(cb);
 
 		GraphicsProgram[] p = this.draws(target.colorFormat());
 		Desc light = Desc.tex(lightmap, this.linear.handle);

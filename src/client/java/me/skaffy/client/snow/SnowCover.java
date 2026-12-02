@@ -69,6 +69,8 @@ public final class SnowCover {
 	private static final int MAX_ADJUST = 64;
 	private static final int PARAM_BYTES = 112 + 128 * 48 + 48 + MAX_ADJUST * 16;
 	private static final int SPRAY_CAPACITY = 16384;
+	/** Recorded frames of spray simulation kept after the last spawn, so live spray finishes settling before the pass stops. */
+	private static final int SPRAY_TAIL = 90;
 	private static final int SPAWN_MAX = 4096;
 	private static final int SPAWN_SLOT = SPAWN_MAX * 32;
 	private static final int LANDED_MAX = 4096;
@@ -185,6 +187,7 @@ public final class SnowCover {
 	private final VkBuf[] saveBuf = new VkBuf[Vk.FRAME_RING];
 	private final int[][] saveMeta = new int[Vk.FRAME_RING][];
 	private int saveCounter;
+	private int sprayTail;
 	private int activeFrames;
 	private int frameSeed;
 	private @Nullable ComputeProgram settle;
@@ -1019,10 +1022,14 @@ public final class SnowCover {
 				this.spray.push(cb, 0);
 				this.spray.dispatch(cb, ComputeProgram.groups(spawnCount, 256), 1, 1);
 				Vk.barrier(cb);
+				this.sprayTail = SPRAY_TAIL;
 			}
-			this.spray.push(cb, 1);
-			this.spray.dispatch(cb, ComputeProgram.groups(SPRAY_CAPACITY, 256), 1, 1);
-			Vk.barrier(cb);
+			if (this.sprayTail > 0) {
+				this.sprayTail--;
+				this.spray.push(cb, 1);
+				this.spray.dispatch(cb, ComputeProgram.groups(SPRAY_CAPACITY, 256), 1, 1);
+				Vk.barrier(cb);
+			}
 			int next = 1 - this.detailCur;
 			this.settle.bind(cb, params, columns, Desc.ssbo(this.detail[this.detailCur]), Desc.ssbo(this.detail[next]), deposit, rest, landed);
 			this.settle.dispatch(cb, groups, 1, 1);

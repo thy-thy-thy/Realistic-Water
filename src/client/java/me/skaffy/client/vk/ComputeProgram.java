@@ -28,7 +28,11 @@ public final class ComputeProgram extends Program {
 
 	public static final int MAX_GROUPS_X = 65535;
 
+	/** Group count for {@code items} work items; 0 means "nothing to do", so {@link #dispatch} skips the pass entirely. */
 	public static int groups(long items, int groupSize) {
+		if (items <= 0L) {
+			return 0;
+		}
 		return (int) Math.max(1L, (items + groupSize - 1) / groupSize);
 	}
 
@@ -40,6 +44,9 @@ public final class ComputeProgram extends Program {
 	}
 
 	public void dispatch(VkCommandBuffer cb, int x, int y, int z) {
+		if (x <= 0 || y <= 0 || z <= 0) {
+			return;
+		}
 		if (x > MAX_GROUPS_X && y == 1 && z == 1) {
 			VK10.vkCmdDispatch(cb, MAX_GROUPS_X, (x + MAX_GROUPS_X - 1) / MAX_GROUPS_X, 1);
 		} else {
