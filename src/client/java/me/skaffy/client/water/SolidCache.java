@@ -26,10 +26,13 @@ final class SolidCache {
 	private final Long2ObjectOpenHashMap<Section> sections = new Long2ObjectOpenHashMap<>();
 	private int minSectionY = Integer.MAX_VALUE;
 	private int maxSectionY = Integer.MIN_VALUE;
+	private long counter = 1;
 
 	private static final class Section {
 		final byte[] kind = new byte[4096];
 		final long[] @Nullable [] partial = new long[4096][];
+		/** Unique id of this section's current contents, so regions can skip re-uploading unchanged bands. */
+		long stamp;
 	}
 
 	final boolean ignoreIce;
@@ -70,7 +73,17 @@ final class SolidCache {
 		byte oldKind = s.kind[i];
 		long[] oldBits = s.partial[i];
 		this.voxelizeBlock(level, pos, level.getBlockState(pos), s, i);
-		return oldKind != s.kind[i] || (s.kind[i] == PARTIAL && !java.util.Arrays.equals(oldBits, s.partial[i]));
+		boolean changed = oldKind != s.kind[i] || (s.kind[i] == PARTIAL && !java.util.Arrays.equals(oldBits, s.partial[i]));
+		if (changed) {
+			s.stamp = this.counter++;
+		}
+		return changed;
+	}
+
+	/** 0 when the section is not cached yet, which counts as changed. */
+	long stampOf(ClientLevel level, int sx, int sy, int sz) {
+		Section s = this.sections.get(SectionPos.asLong(sx, sy, sz));
+		return s == null ? 0L : s.stamp;
 	}
 
 	private @Nullable Section section(ClientLevel level, int sx, int sy, int sz) {
@@ -110,6 +123,7 @@ final class SolidCache {
 	}
 
 	private void put(long key, int sy, Section section) {
+		section.stamp = this.counter++;
 		this.sections.put(key, section);
 		this.minSectionY = Math.min(this.minSectionY, sy);
 		this.maxSectionY = Math.max(this.maxSectionY, sy);

@@ -19,6 +19,7 @@ import me.skaffy.ocean.OceanWaves;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.ChunkPos;
@@ -284,6 +285,8 @@ public final class WaterRegion implements AutoCloseable {
 	private boolean solidsFullUpload;
 	private final List<int[]> solidPatches = new ArrayList<>();
 	private final LongOpenHashSet dirtyChunks = new LongOpenHashSet();
+	/** Section content stamps already mirrored, so unchanged bands are neither re-voxelized nor re-uploaded. */
+	private final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap uploadedSections = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
 	private int solidRangeLo = Integer.MAX_VALUE;
 	private int solidRangeHi = Integer.MIN_VALUE;
 
@@ -1093,6 +1096,7 @@ public final class WaterRegion implements AutoCloseable {
 		this.solidPatches.clear();
 		this.solidRangeLo = Integer.MAX_VALUE;
 		this.solidRangeHi = Integer.MIN_VALUE;
+		this.recordSolidStamps(level, solids);
 	}
 
 	private void rebuildSolids(ClientLevel level, SolidCache solids) {
@@ -1109,6 +1113,7 @@ public final class WaterRegion implements AutoCloseable {
 		this.dirtyChunks.clear();
 		this.solidRangeLo = Integer.MAX_VALUE;
 		this.solidRangeHi = Integer.MIN_VALUE;
+		this.recordSolidStamps(level, solids);
 	}
 
 	void patchSolid(ClientLevel level, SolidCache solids, BlockPos pos) {
@@ -1151,27 +1156,61 @@ public final class WaterRegion implements AutoCloseable {
 		if (this.dirtyChunks.isEmpty()) {
 			return;
 		}
+		int slab = this.nx * this.ny * this.res;
+		int syLo = this.oy >> 4;
+		int syHi = (this.oy + this.sy - 1) >> 4;
 		for (LongIterator it = this.dirtyChunks.iterator(); it.hasNext(); ) {
 			long key = it.nextLong();
-			int x0 = Math.max(ChunkPos.getX(key) << 4, this.ox);
-			int z0 = Math.max(ChunkPos.getZ(key) << 4, this.oz);
-			int x1 = Math.min((ChunkPos.getX(key) << 4) + 16, this.ox + this.sx);
-			int z1 = Math.min((ChunkPos.getZ(key) << 4) + 16, this.oz + this.sz);
+			int chunkX = ChunkPos.getX(key);
+			int chunkZ = ChunkPos.getZ(key);
+			int x0 = Math.max(chunkX << 4, this.ox);
+			int z0 = Math.max(chunkZ << 4, this.oz);
+			int x1 = Math.min((chunkX << 4) + 16, this.ox + this.sx);
+			int z1 = Math.min((chunkZ << 4) + 16, this.oz + this.sz);
 			if (x0 >= x1 || z0 >= z1) {
 				continue;
 			}
-			for (int z = z0; z < z1; z++) {
-				for (int y = this.oy; y < this.oy + this.sy; y++) {
-					for (int x = x0; x < x1; x++) {
-						this.writeSolid(level, solids, x, y, z);
+			for (int sy = syLo; sy <= syHi; sy++) {
+				long section = SectionPos.asLong(chunkX, sy, chunkZ);
+				long stamp = this.ocean == null ? solids.stampOf(level, chunkX, sy, chunkZ) : 0L;
+				if (stamp != 0L && this.uploadedSections.get(section) == stamp) {
+					continue;
+				}
+				int y0 = Math.max(sy << 4, this.oy);
+				int y1 = Math.min((sy << 4) + 16, this.oy + this.sy);
+				for (int z = z0; z < z1; z++) {
+					for (int y = y0; y < y1; y++) {
+						for (int x = x0; x < x1; x++) {
+							this.writeSolid(level, solids, x, y, z);
+						}
 					}
 				}
+				this.uploadedSections.put(section, solids.stampOf(level, chunkX, sy, chunkZ));
+				this.solidRangeLo = Math.min(this.solidRangeLo, (z0 - this.oz) * slab);
+				this.solidRangeHi = Math.max(this.solidRangeHi, (z1 - this.oz) * slab);
 			}
-			int slab = this.nx * this.ny * this.res;
-			this.solidRangeLo = Math.min(this.solidRangeLo, (z0 - this.oz) * slab);
-			this.solidRangeHi = Math.max(this.solidRangeHi, (z1 - this.oz) * slab);
 		}
 		this.dirtyChunks.clear();
+	}
+
+	private void recordSolidStamps(ClientLevel level, SolidCache solids) {
+		if (this.ocean != null) {
+			this.uploadedSections.clear();
+			return;
+		}
+		int sx0 = this.ox >> 4;
+		int sx1 = (this.ox + this.sx - 1) >> 4;
+		int sy0 = this.oy >> 4;
+		int sy1 = (this.oy + this.sy - 1) >> 4;
+		int sz0 = this.oz >> 4;
+		int sz1 = (this.oz + this.sz - 1) >> 4;
+		for (int sz = sz0; sz <= sz1; sz++) {
+			for (int sy = sy0; sy <= sy1; sy++) {
+				for (int sx = sx0; sx <= sx1; sx++) {
+					this.uploadedSections.put(SectionPos.asLong(sx, sy, sz), solids.stampOf(level, sx, sy, sz));
+				}
+			}
+		}
 	}
 
 	private void uploadSolids(VkCommandBuffer cb) {
