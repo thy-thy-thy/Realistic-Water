@@ -47,6 +47,8 @@ public final class TreeRenderer implements AutoCloseable {
 	private final Sampler linear = new Sampler(true);
 	private final Sampler nearest = new Sampler(false);
 	private float time;
+	/** Frames of tree simulation left to run after wind and rain stop, so leaves settle before the pass goes idle. */
+	private int simTail;
 	static volatile float currentTime;
 	private final VkBuf motionReadback = VkBuf.readback(Vk.FRAME_RING * 64L * 16L);
 	private final int[][] motionSlots = new int[Vk.FRAME_RING][];
@@ -186,35 +188,42 @@ public final class TreeRenderer implements AutoCloseable {
 		float weather = mc.level.isThundering() ? 2.4F : mc.level.isRaining() ? 1.7F : 1.0F;
 		float wx = (float) Math.cos(this.windAngle + 0.35 * Math.sin(this.time * 0.013));
 		float wz = (float) Math.sin(this.windAngle + 0.35 * Math.sin(this.time * 0.013));
+		float wind = Math.max(WaterSettings.treeWind, 0.0F) * weather;
 		int events = rain != null ? rain.capacity() : 0;
 		float rx = rain != null ? (float) (rain.originX() - bx) : 0.0F;
 		float rz = rain != null ? (float) (rain.originZ() - bz) : 0.0F;
 		int o = (int) (ring * PARAMS_BYTES);
 		writeParams(this.params.mapped(), o, bx, by, bz, trees.slotCount, this.time, dt, this.leafCap, this.stickCap, wx, wz,
-			Math.max(WaterSettings.treeWind, 0.0F) * weather, rx, (float) -by, rz, (int) (entries - 1L), events);
+			wind, rx, (float) -by, rz, (int) (entries - 1L), events);
 		this.params.flush(ring * PARAMS_BYTES, PARAMS_BYTES);
 		Desc paramDesc = Desc.ssbo(this.params, ring * PARAMS_BYTES, PARAMS_BYTES);
 		Desc blockDesc = Desc.ssbo(this.blocks[ring], 0, Math.max(need, (long) SLOT_BYTES));
 
 		this.table.fill(cb, 0xFFFFFFFF);
 		Vk.barrier(cb);
-		this.sim.bind(cb, ubo, paramDesc, blockDesc, Desc.ssbo(this.table), Desc.ssbo(this.state), Desc.ssbo(this.motion), Desc.ssbo(this.impulse),
-			Desc.ssbo(rain != null ? rain.events() : this.noEvents), modDesc);
+		if (trees.slotCount > 0 && (wind > 0.0F || events > 0)) {
+			this.simTail = 60;
+		}
 		int slotGroups = ComputeProgram.groups(trees.slotCount, 64);
-		this.sim.push(cb, 1);
-		this.sim.dispatch(cb, slotGroups, 1, 1);
-		Vk.barrier(cb);
-		if (rain != null) {
-			this.sim.push(cb, 2);
-			this.sim.dispatch(cb, ComputeProgram.groups(rain.capacity(), 64), 1, 1);
+		if (slotGroups > 0 && this.simTail > 0) {
+			this.simTail--;
+			this.sim.bind(cb, ubo, paramDesc, blockDesc, Desc.ssbo(this.table), Desc.ssbo(this.state), Desc.ssbo(this.motion), Desc.ssbo(this.impulse),
+				Desc.ssbo(rain != null ? rain.events() : this.noEvents), modDesc);
+			this.sim.push(cb, 1);
+			this.sim.dispatch(cb, slotGroups, 1, 1);
+			Vk.barrier(cb);
+			if (rain != null) {
+				this.sim.push(cb, 2);
+				this.sim.dispatch(cb, ComputeProgram.groups(rain.capacity(), 64), 1, 1);
+				Vk.barrier(cb);
+			}
+			this.sim.push(cb, 3);
+			this.sim.dispatch(cb, slotGroups, 1, 1);
+			Vk.barrier(cb);
+			this.sim.push(cb, 4);
+			this.sim.dispatch(cb, slotGroups, 1, 1);
 			Vk.barrier(cb);
 		}
-		this.sim.push(cb, 3);
-		this.sim.dispatch(cb, slotGroups, 1, 1);
-		Vk.barrier(cb);
-		this.sim.push(cb, 4);
-		this.sim.dispatch(cb, slotGroups, 1, 1);
-		Vk.barrier(cb);
 		currentTime = this.time % 3600.0F;
 		int[] was = this.motionSlots[ring];
 		if (was != null) {
