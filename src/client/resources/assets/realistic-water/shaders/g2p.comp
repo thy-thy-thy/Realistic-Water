@@ -464,16 +464,16 @@ bool stepHeat(vec3 x, inout vec3 v, inout float temp, inout uint seed, out bool 
             }
         }
         if (shallow) {
-            temp = max(temp, 100.0);
-            if (rand(seed) < 1.0 - exp(-12.0 * DT)) {
+            temp = max(temp, isWater() ? 100.0 : min(G.heatC.x, 100.0));
+            if (isWater() && rand(seed) < 1.0 - exp(-12.0 * DT)) {
                 return false;
             }
         }
     }
     if (lava) {
         heated = true;
-        temp = max(temp, 100.0);
-        if (rand(seed) < 1.0 - exp(-G.heatE.y * DT)) {
+        temp = max(temp, isWater() ? 100.0 : min(G.heatC.x, 100.0));
+        if (isWater() && rand(seed) < 1.0 - exp(-G.heatE.y * DT)) {
             return false;
         }
     }
@@ -485,9 +485,11 @@ bool stepHeat(vec3 x, inout vec3 v, inout float temp, inout uint seed, out bool 
         temp = max(temp - q * perFlux, min(temp, ambient));
     }
     float liquidT = max(temp, 0.0);
-    v.y += -G.gravityDt.y * expansion(liquidT) * (liquidT - max(around, 0.0)) * DT;
+    if (isWater()) {
+        v.y += -G.gravityDt.y * expansion(liquidT) * (liquidT - max(around, 0.0)) * DT;
+    }
     temp = max(temp, G.freezeA.z > 0.0 ? -2.0 * G.freezeA.z : 0.0);
-    if (temp > 100.0) {
+    if (temp > 100.0 && isWater()) {
         float excess = temp - 100.0;
         temp = 100.0;
         vec3 kick = vec3(rand(seed) - 0.5, rand(seed), rand(seed) - 0.5);
@@ -496,7 +498,7 @@ bool stepHeat(vec3 x, inout vec3 v, inout float temp, inout uint seed, out bool 
             return false;
         }
     }
-    if (temp > G.heatB.w && countAt(c + ivec3(0, 1, 0)) == 0
+    if (isWater() && temp > G.heatB.w && countAt(c + ivec3(0, 1, 0)) == 0
         && rand(seed) < 0.05 * (temp - G.heatB.w) / max(100.0 - G.heatB.w, 1.0) * DT) {
         heatEvent(x, 1.0);
     }
@@ -533,7 +535,7 @@ void boilBubbles(vec3 x, inout vec3 v, float temp, bool heated, inout uint seed)
     }
 }
 
-void emitWhitewater(uint id, vec3 x, vec3 v) {
+void emitWhitewater(uint id, vec3 x, vec3 v, float heat) {
     ivec3 c = ivec3(floor(x));
     if (!inBox(c)) {
         return;
@@ -542,7 +544,8 @@ void emitWhitewater(uint id, vec3 x, vec3 v) {
     bool ember = isLava() && G.lookB.z > 0.0;
     float amount;
     if (ember) {
-        amount = G.lookB.z * clamp(speed - 0.4, 0.0, 4.0) * DT * 0.6;
+        // Cool crust throws far fewer sparks than incandescent molten lava.
+        amount = G.lookB.z * clamp(speed - 0.4, 0.0, 4.0) * DT * 0.6 * heat;
     } else {
         vec2 pot = potential[cellIndex(c)];
         float energy = 0.5 * speed * speed;
@@ -653,7 +656,9 @@ void main() {
                 spawnBubble(x, v * 0.3, WW_VAPOUR, 0.35 + 0.4 * rand(heatSeed), heatSeed);
                 return;
             }
-            boilBubbles(x, v, temp, heated, heatSeed);
+            if (isWater()) {
+                boilBubbles(x, v, temp, heated, heatSeed);
+            }
         }
         if (freezing && solidIce(temp)) {
             v = vec3(0.0);
@@ -787,6 +792,6 @@ void main() {
         atomicMax(counters[13], hi.z);
     }
     if (gridded && (pc.b.y != 0 || (isLava() && G.lookB.z > 0.0))) {
-        emitWhitewater(i, xn, v);
+        emitWhitewater(i, xn, v, heatOn() ? clamp(temp / max(G.heatC.x, 1.0), 0.15, 1.0) : 1.0);
     }
 }

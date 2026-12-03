@@ -119,8 +119,12 @@ public final class WaterSettings {
 	public static float waterClarity = 1.0F;
 	public static float lavaCrustStrength = 1.0F;
 	public static float lavaGlowStrength = 1.25F;
-	public static float lavaViscosity = 0.8F;
+	public static float lavaViscosity = 1.2F;
 	public static float emberDensity = 1.0F;
+	/** Tracks per-particle lava temperature so surfaces cool into basalt crust instead of glowing forever. */
+	public static boolean lavaThermodynamics = true;
+	/** How fast exposed lava sheds heat to the air; higher crusts over sooner. */
+	public static float lavaCoolingRate = 0.6F;
 	public static float simRate = 30.0F;
 	public static float simLodRadius = 48.0F;
 

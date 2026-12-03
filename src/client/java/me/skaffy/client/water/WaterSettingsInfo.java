@@ -391,6 +391,10 @@ public final class WaterSettingsInfo {
 			"How many glowing embers float above active hot lava. 0 turns them off.");
 		num("lavaViscosity", "Lava viscosity", Cost.NONE, "Damps lava velocity every physics step; high values ooze and pile thickly.", 0, 5, 0.1,
 			"How thick lava flows. Higher makes lava ooze slowly and pile up on the ground instead of running thin.");
+		toggle("lavaThermodynamics", "Lava cooling", Cost.LOW, "Tracks temperature per lava particle and blends it across the pool each substep.",
+			"Cool lava far from a source block, so flows crust over into dark basalt and obsidian instead of glowing forever. Lava next to magma or a lava source stays molten.");
+		num("lavaCoolingRate", "Lava cooling rate", Cost.NONE, "Extra arithmetic only on lava particles that touch air.", 0, 4, 0.05,
+			"How fast exposed lava gives up heat to the air. Higher crusts over sooner; 0 keeps every flow incandescent.");
 
 		category("Fire");
 		toggle("fire", "Realistic fire", Cost.LOW, "Scans loaded chunks for lit realistic fire sources.",

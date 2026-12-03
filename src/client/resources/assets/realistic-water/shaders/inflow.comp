@@ -42,6 +42,7 @@ void main() {
             return;
         }
         vec3 p = vec3(float(c.x) + rand(seed), bottom + rand(seed) * frac, float(c.z) + rand(seed));
-        DST_SET(o, Particle(vec4(p, 0.0), vec4(0.0, 0.0, 0.0, isWater() ? G.heatA.y : 0.0)));
+        float startHeat = isWater() ? G.heatA.y : isLava() ? min(G.heatC.x, 100.0) : 0.0;
+        DST_SET(o, Particle(vec4(p, 0.0), vec4(0.0, 0.0, 0.0, startHeat)));
     }
 }

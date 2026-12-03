@@ -3038,9 +3038,13 @@ double x, double y, double z, float eighths) {
 			if (r.heating()) {
 				activity = Math.min(1.0F, activity + 0.35F);
 			}
-			putFloats(b, o + 4592, Mth.clamp(WaterSettings.lavaCrustStrength * (1.1F - 0.5F * activity), 0.0F, 2.0F),
-				Mth.clamp(WaterSettings.lavaGlowStrength * (0.7F + 0.6F * activity), 0.0F, 3.0F),
-				emberNear ? Mth.clamp(WaterSettings.emberDensity, 0.0F, 3.0F) : 0.0F, Mth.clamp(WaterSettings.lavaViscosity, 0.0F, 5.0F));
+			// Lava flows far from a source cool down; a cooled pool crusts over instead of glowing.
+			float molten = WaterSettings.lavaThermodynamics && r.lastMaxTemp > 0.0F
+				? Mth.clamp(r.lastMaxTemp / LAVA_MOLTEN, 0.0F, 1.0F) : 1.0F;
+			putFloats(b, o + 4592, Mth.clamp(WaterSettings.lavaCrustStrength * (1.1F - 0.5F * activity) * (1.15F - 0.55F * molten), 0.0F, 2.0F),
+				Mth.clamp(WaterSettings.lavaGlowStrength * (0.55F + 0.45F * molten) * (0.7F + 0.6F * activity), 0.0F, 3.0F),
+				emberNear ? Mth.clamp(WaterSettings.emberDensity * (0.25F + 0.75F * molten), 0.0F, 3.0F) : 0.0F,
+				Mth.clamp(WaterSettings.lavaViscosity * (1.35F - 0.35F * molten), 0.0F, 5.0F));
 		}
 		Vec3 cam = camera.pos;
 		putFloats(b, o + 432, (float) (r.ox - cam.x), (float) (r.oy - cam.y), (float) (r.oz - cam.z), h);
@@ -3163,6 +3167,15 @@ double x, double y, double z, float eighths) {
 			WaterSettings.boilChurn * res, WaterSettings.steamWispTemperature);
 		putFloats(b, o + 4112, WaterSettings.magmaWaterTemperature, Math.max(WaterSettings.magmaHeatReach, 0.0F),
 			WaterSettings.fireWaterTemperature, WaterSettings.furnaceWaterTemperature);
+		if (lava && WaterSettings.lavaThermodynamics) {
+			// Lava runs the same thermodynamics as water, but cools far slower and never boils: heatC.x is the
+			// molten reference the crust shader divides by, so flows near a source stay incandescent.
+			b.putFloat(o + 4080, 1.0F);
+			b.putFloat(o + 4108, timeScale * res / LAVA_HEAT_CAPACITY);
+			putFloats(b, o + 4096, Math.max(WaterSettings.lavaCoolingRate, 0.0F), 6.0F, 0.0F, 1000.0F);
+			putFloats(b, o + 4112, Math.min(WaterSettings.magmaWaterTemperature, LAVA_MOLTEN), Math.max(WaterSettings.magmaHeatReach, 0.0F),
+				LAVA_MOLTEN, LAVA_MOLTEN);
+		}
 		putFloats(b, o + 4368, 1.0F / Math.max(WaterSettings.magmaHeatTime, 0.01F), 1.0F / Math.max(WaterSettings.lavaBoilTime, 0.001F),
 			1.0F / Math.max(WaterSettings.fireHeatTime, 0.01F), 1.0F / Math.max(WaterSettings.furnaceHeatTime, 0.01F));
 		putFloats(b, o + 4384, 0.0F, 0.0F, 0.0F, 0.0F);
@@ -3463,6 +3476,10 @@ ByteBuffer b, int o, CameraRenderState camera, SkyRenderState sky, int width, in
 	}
 
 	private static final float WATER_HEAT_CAPACITY = 4.186e6F;
+	/** Lava holds heat far longer than water, so a flow crusts over in seconds rather than hours. */
+	private static final float LAVA_HEAT_CAPACITY = 4.186e3F;
+	/** Temperature lava is judged molten at; the crust shader divides exported heat by this. */
+	private static final float LAVA_MOLTEN = 90.0F;
 
 	private static float biomeTemperature(ClientLevel level, WaterRegion r) {
 		BlockPos centre = new BlockPos(r.ox + r.sx / 2, r.oy + r.sy / 2, r.oz + r.sz / 2);

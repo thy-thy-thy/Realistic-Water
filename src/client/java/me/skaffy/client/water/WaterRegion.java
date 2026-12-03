@@ -663,7 +663,7 @@ public final class WaterRegion implements AutoCloseable {
 			this.emittedSinceReadback = 0;
 			this.lastAwake = b.getInt(off + C_AWAKE * 4);
 			this.lastAwakeFrame = this.slotFrame[slot];
-			if (this.material == Material.WATER) {
+			if (this.material == Material.WATER || this.material == Material.LAVA) {
 				this.lastHeated = b.getInt(off + C_HEATED * 4);
 				this.lastMaxTemp = b.getFloat(off + C_MAX_TEMP * 4);
 			}
@@ -1694,7 +1694,7 @@ public final class WaterRegion implements AutoCloseable {
 		if (steps > 0) {
 			this.fieldStale = true;
 			this.counters.fill(cb, C_AWAKE * 4L, 4, 0);
-			if (this.material == Material.WATER) {
+			if (this.material == Material.WATER || this.material == Material.LAVA) {
 				this.counters.fill(cb, C_HEATED * 4L, 4, 0);
 				this.counters.fill(cb, C_MAX_TEMP * 4L, 4, 0);
 			}

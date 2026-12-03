@@ -126,7 +126,7 @@ bool isWater() {
 }
 
 bool heatOn() {
-    return G.heatA.x > 0.5 && isWater();
+    return G.heatA.x > 0.5 && (isWater() || isLava());
 }
 
 #define HEAT_FP 256.0

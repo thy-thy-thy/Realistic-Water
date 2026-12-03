@@ -271,23 +271,27 @@ vec3 bilateralNormal(vec2 uv, vec3 n, float fd) {
     return normalize(mix(n, sum / weight, strength));
 }
 
-vec3 lavaTexture(vec3 world, float footprint) {
+vec3 lavaTexture(vec3 world, float footprint, float molten) {
     float t = G.simB.z;
     vec3 p = world * 1.1 + vec3(0.0, t * 0.02, 0.0);
     vec3 warp = vec3(vnoise(p * 0.8 + 3.1), vnoise(p * 0.8 + 11.7), vnoise(p * 0.8 + 27.3)) - 0.5;
     p += warp * 0.9;
     float broad = 0.6 * vnoise(p) + 0.28 * vnoise(p * 2.1 + 5.0) + 0.12 * vnoise(p * 4.3 + 9.0);
-    float crust = clamp(smoothstep(0.48, 0.68, broad) * G.lookB.x, 0.0, 1.0);
+    // Plates spread as the surface cools: molten lava keeps only the procedural crust, cooled lava is rock.
+    float crust = clamp(smoothstep(0.48, 0.68, broad) * G.lookB.x + (1.0 - molten) * 0.85, 0.0, 1.0);
     float vein = 1.0 - abs(2.0 * vnoise(p * 2.6 + warp * 1.5 + vec3(0.0, t * 0.05, 0.0)) - 1.0);
-    vein = pow(vein, 5.0) * (1.0 - 0.6 * crust) * (0.7 + 0.8 * G.lookB.y);
+    vein = pow(vein, 5.0) * (1.0 - 0.6 * crust) * (0.7 + 0.8 * G.lookB.y) * molten;
+    // Rock darkens from basalt to glassy obsidian as it approaches solidifying into cobblestone.
+    vec3 rock = mix(vec3(0.34, 0.28, 0.24), vec3(0.10, 0.10, 0.13), smoothstep(0.45, 0.12, molten));
     float speckle = vnoise(p * 9.0);
-    vec3 tex = mix(vec3(1.12, 1.08, 1.0), vec3(0.42, 0.3, 0.22), crust) * (0.88 + 0.24 * speckle)
+    vec3 tex = mix(vec3(1.12, 1.08, 1.0), rock, crust) * (0.88 + 0.24 * speckle)
         + vec3(0.9, 0.75, 0.35) * vein;
     float detail = 1.0 - smoothstep(0.12, 0.6, footprint);
     return mix(vec3(0.9, 0.85, 0.78), tex, detail);
 }
 
-vec3 shadeAboveLava(vec2 uv, vec3 n, float fd, float ambient) {
+vec3 shadeAboveLava(vec2 uv, vec3 n, float fd, float ambient, float heat) {
+    float molten = clamp(heat, 0.0, 1.0);
     vec3 P = viewPosAt(uv, fd);
     vec3 V = normalize(-P);
     n = dot(n, V) < 0.0 ? -n : n;
@@ -296,15 +300,18 @@ vec3 shadeAboveLava(vec2 uv, vec3 n, float fd, float ambient) {
     n = normalize(mix(n, wrinkled, smoothstep(0.0, 0.2, dot(wrinkled, V))));
     n = bilateralNormal(uv, n, fd);
     float path = max(thicknessAt(uv), 0.0) * G.waterA.y;
-    vec3 glow = (gCustomSet ? gCustomScatter : G.scatter.rgb) * (1.4 + ambient) * (0.9 + 0.6 * G.lookB.y);
+    vec3 glow = (gCustomSet ? gCustomScatter : G.scatter.rgb) * (1.4 + ambient) * (0.35 + 0.65 * molten) * (0.9 + 0.6 * G.lookB.y);
     if (G.perfA.z > 0.5) {
-        glow *= lavaTexture(G.misc.yzw + (G.invView * vec4(P, 1.0)).xyz, footprint);
+        glow *= lavaTexture(G.misc.yzw + (G.invView * vec4(P, 1.0)).xyz, footprint, molten);
     }
     vec3 core = glow * (1.0 - exp(-G.scatter.w * path * 0.45));
     float fresnel = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 2.0);
     vec3 rim = glow * fresnel * 0.85;
-    // Keep lava above 1.0 so HDR bloom and pack glow passes pick up the molten veins.
-    return (core + rim + sunSpecular(n, V, footprint, 0.0) * vec3(1.0, 0.65, 0.25)) * (1.0 + 0.35 * G.lookB.y);
+    // Cooled crust still catches ambient light, so obsidian plates read glossy instead of flat black.
+    vec3 rockLight = ambient * mix(vec3(0.10, 0.10, 0.13), vec3(0.30, 0.26, 0.22), molten) * (0.55 + 0.45 * (1.0 - molten));
+    // Keep molten lava above 1.0 so HDR bloom and pack glow passes pick up the veins.
+    return (core + rim + rockLight + sunSpecular(n, V, footprint, 0.2 * (1.0 - molten)) * vec3(1.0, 0.65, 0.25) * (0.45 + 0.55 * molten))
+        * (1.0 + 0.35 * G.lookB.y);
 }
 
 const vec3 STYLE2_ABSORB = vec3(0.11, 0.022, 0.012);
@@ -830,6 +837,8 @@ vec3 shadePixel(vec2 uv) {
     bool hasFluid = fd > 0.0 && fd < sceneDist;
     bool underwater = viewState.x > 0.5 && !slimePass && !customPass;
     bool matTagged = matId >= -0.5;
+    // Lava exports its surface temperature through the spare material channel; molten is 1, cooled crust 0.
+    float lavaHeat = lavaPass && matTagged && G.heatA.x > 0.5 ? clamp(matSample.a, 0.0, 1.0) : 1.0;
     if (hasFluid && matTagged) {
         if (abs(matId - pc.filterMat) > 0.25) {
             discard;
@@ -866,7 +875,7 @@ vec3 shadePixel(vec2 uv) {
         setCustomColor(G.misc.yzw + (hasFluid && matTagged ? (G.invView * vec4(viewPosAt(uv, fd), 1.0)).xyz : vec3(0.0)));
         if (hasFluid && matTagged) {
             int look = int(G.liquidA.x + 0.5);
-            liquid = look == 2 ? shadeAboveLava(uv, g.xyz, fd, G.skyColor.w)
+            liquid = look == 2 ? shadeAboveLava(uv, g.xyz, fd, G.skyColor.w, 1.0)
                 : look == 1 ? shadeSlimeGel(uv, g.xyz, fd, surfaceLight, matSample.a)
                 : shadeCustomClear(uv, g.xyz, fd, sceneDist, surfaceLight);
             vec4 clip = G.proj * vec4(viewPosAt(uv, fd), 1.0);
@@ -890,7 +899,7 @@ vec3 shadePixel(vec2 uv) {
         if (!hasFluid) {
             discard;
         }
-        vec3 lavaColor = underwater ? G.scatter.rgb * (1.2 + G.skyColor.w) * 1.35 : shadeAboveLava(uv, g.xyz, fd, G.skyColor.w);
+        vec3 lavaColor = underwater ? G.scatter.rgb * (1.2 + G.skyColor.w) * 1.35 : shadeAboveLava(uv, g.xyz, fd, G.skyColor.w, lavaHeat);
         float dist = length(viewPosAt(uv, fd));
         float f = clamp((dist - G.killInfo.z) / max(G.killInfo.w - G.killInfo.z, 1e-3), 0.0, 1.0);
         vec4 clip = G.proj * vec4(viewPosAt(uv, fd), 1.0);
@@ -909,7 +918,7 @@ vec3 shadePixel(vec2 uv) {
     seaLook(underwater || !hasFluid ? vec3(0.0) : (G.invView * vec4(viewPosAt(uv, fd), 1.0)).xyz);
 
     if (underwater) {
-        vec3 deep = lavaPass ? G.scatter.rgb * (1.2 + ambient)
+        vec3 deep = lavaPass ? G.scatter.rgb * (1.2 + ambient) * (0.35 + 0.65 * lavaHeat)
             : style2() ? STYLE2_BELOW * gSeaRatio * (0.25 + 0.75 * style2Day()) / 1.4 : gScatter * ambient;
         float visible = min(sceneDist, 160.0);
         if (hasFluid) {
@@ -926,7 +935,7 @@ vec3 shadePixel(vec2 uv) {
             color = color * exp(-gAbsorb * visible * G.misc.x) + deep * (1.0 - exp(-fog * visible));
         }
     } else if (hasFluid) {
-        color = lavaPass ? shadeAboveLava(uv, g.xyz, fd, ambient) : shadeAboveWater(uv, g.xyz, fd, sceneDist, ambient, surfaceLight);
+        color = lavaPass ? shadeAboveLava(uv, g.xyz, fd, ambient, lavaHeat) : shadeAboveWater(uv, g.xyz, fd, sceneDist, ambient, surfaceLight);
         float frozen = !lavaPass && matTagged && !seaSurface ? matSample.a / 0.7 : 0.0;
         if (frozen > 0.01) {
             vec3 slush = frozen < 1.99 ? mix(color, shadeSlush(uv, g.xyz, fd, surfaceLight, min(frozen, 1.0), color), clamp(G.freezeC.x, 0.0, 1.0)) : color;

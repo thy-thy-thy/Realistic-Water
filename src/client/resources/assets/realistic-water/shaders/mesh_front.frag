@@ -49,6 +49,31 @@ float frozenPhase(vec3 sim) {
     return h > -L ? -h / L : 1.0 + smoothstep(0.0, 0.08 * L, -h - L);
 }
 
+float surfaceHeat(vec3 sim) {
+    vec3 p = sim - 0.5;
+    ivec3 b = ivec3(floor(p));
+    vec3 f = p - vec3(b);
+    float sumHeat = 0.0;
+    float sumCount = 0.0;
+    for (int k = 0; k < 8; k++) {
+        ivec3 o = ivec3(k & 1, (k >> 1) & 1, k >> 2);
+        ivec3 c = b + o;
+        if (!inGrid(c)) {
+            continue;
+        }
+        int i = cellIndex(c);
+        int n = cellCount[i];
+        if (n <= 0) {
+            continue;
+        }
+        vec3 w3 = mix(1.0 - f, f, vec3(o));
+        float w = w3.x * w3.y * w3.z;
+        sumHeat += w * float(cellHeat[i]);
+        sumCount += w * float(n);
+    }
+    return sumCount <= 1e-4 ? 0.0 : sumHeat / (sumCount * HEAT_FP);
+}
+
 void main() {
     float dist = -vView.z;
     if (dist < G.surf.z) {
@@ -68,6 +93,11 @@ void main() {
         if (phase > 0.01) {
             a = phase * 0.7;
         }
+    }
+    if (isLava() && heatOn()) {
+        // Lava ships its surface temperature in the spare material channel: molten near a source is 1,
+        // cooled flows drift toward 0 and crust over in the composite shader.
+        a = clamp(surfaceHeat(relToSim(rel - nWorld * (0.6 * G.domainOrigin.w))) / max(G.heatC.x, 1.0), 0.0, 1.0);
     }
     outMat = vec4(G.matA.x, regionLightAt(relToSim(rel + nWorld * 0.5)), a);
 }
