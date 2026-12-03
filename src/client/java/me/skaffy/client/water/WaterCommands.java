@@ -133,6 +133,17 @@ public final class WaterCommands {
 					c.getSource().sendFeedback(Component.literal("Removing realistic fire around you (" + removed + " blocks"
 						+ (removed >= 400 ? ", run it again for more" : "") + ") and clearing flames and smoke"));
 					return 1;
+				}))
+				.then(op("all").executes(c -> {
+					int radius = Minecraft.getInstance().options.renderDistance().get() + 2;
+					var connection = c.getSource().getPlayer().connection;
+					connection.sendCommand("kill @e[type=realistic-water:realistic_boat,distance=.." + radius * 16 + "]");
+					connection.sendCommand("kill @e[type=realistic-water:realistic_block,distance=.." + radius * 16 + "]");
+					WaterWorld.get().removeEverything(radius);
+					c.getSource().sendFeedback(Component.literal("Removing everything simulated around you: realistic water, lava, slime and custom liquids, "
+						+ "sand and gravel piles, realistic leaves and snow, realistic fire, physics blocks and boats, soft bodies, "
+						+ "grass, trees, kelp, jelly, ice, snow cover, whitewater and embers - built structures stay"));
+					return 1;
 				})))
 			.then(op("set")
 				.then(argument("name", StringArgumentType.word())

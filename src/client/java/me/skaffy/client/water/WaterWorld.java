@@ -926,6 +926,40 @@ double x, double y, double z, float eighths) {
 		this.sources.entrySet().removeIf(e -> e.getValue().isFireGas());
 	}
 
+	/**
+	 * `/water remove all`: one command that wipes every simulated system around the player.
+	 * Blocks cleared server-side are liquids, piles, foliage, snow and realistic fire; built
+	 * structures, torches, lanterns, campfires, hot plates, wave makers and drains stay put.
+	 */
+	public void removeEverything(int radiusChunks) {
+		if (ClientPlayNetworking.canSend(RemoveAllWaterPayload.TYPE)) {
+			ClientPlayNetworking.send(new RemoveAllWaterPayload(radiusChunks, me.skaffy.net.SyncMaterial.ALL_SIMULATED));
+		}
+		Minecraft mc = Minecraft.getInstance();
+		this.clear();
+		this.vanillaFeeds.clear();
+		this.builtLiquidVersion = -1;
+		me.skaffy.client.fire.FireWorld.get().clear();
+		me.skaffy.client.fire.FireHeatClient.clear();
+		me.skaffy.client.heat.HotBlocks.clear();
+		me.skaffy.client.jelly.JellyWorld.clear();
+		me.skaffy.client.soft.ClientSoft.clear();
+		me.skaffy.client.fluid.ClientFluid.clear();
+		me.skaffy.client.ice.IceWorld.clear();
+		me.skaffy.client.snow.SnowCover.get().clear();
+		me.skaffy.client.grass.RealisticGrass.get().clear(mc);
+		me.skaffy.client.trees.RealisticTrees.get().clear(mc);
+		me.skaffy.client.trees.FallenLeaves.get().clear();
+		me.skaffy.client.trees.TreeGrab.get().clear();
+		me.skaffy.client.kelp.RealisticKelp.get().clear(mc);
+		me.skaffy.client.realistic.ClientGrid.clear();
+		this.lastSteps = 0;
+		this.lastSandSteps = 0;
+		this.lastDt = 0.0F;
+		this.smoothedFrameMs = 0.0F;
+		this.lastFrameNanos = 0L;
+	}
+
 	public void reload(ClientLevel level) {
 		this.closeRegions();
 		this.chunkScanQueue.clear();

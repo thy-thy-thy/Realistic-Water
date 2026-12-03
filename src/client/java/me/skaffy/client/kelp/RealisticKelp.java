@@ -401,7 +401,7 @@ public final class RealisticKelp {
 		this.strands.put(key, s);
 	}
 
-	private void clear(Minecraft mc) {
+	public void clear(Minecraft mc) {
 		if (!this.active.isEmpty() && mc.level != null && mc.level == this.level) {
 			for (long key : this.active) {
 				markChunkDirty(mc, key);

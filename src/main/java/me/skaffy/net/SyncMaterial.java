@@ -12,6 +12,8 @@ public final class SyncMaterial {
 	public static final byte GRAVEL = 5;
 	public static final byte CUSTOM = 6;
 	public static final byte ALL_LIQUIDS = 7;
+	/** Every block the mod simulates: liquids, piles, foliage, snow and realistic fire. Structural blocks stay. */
+	public static final byte ALL_SIMULATED = 8;
 
 	public static boolean matches(byte material, net.minecraft.world.level.block.state.BlockState state) {
 		if (me.skaffy.block.RealisticWaterBlock.isOcean(state)) {
@@ -22,6 +24,10 @@ public final class SyncMaterial {
 			case CUSTOM -> b == ModContent.CUSTOM_LIQUID_BLOCK;
 			case ALL_LIQUIDS -> b == ModContent.REALISTIC_WATER_BLOCK || b == ModContent.REALISTIC_LAVA_BLOCK || b == ModContent.REALISTIC_SLIME_BLOCK
 				|| b == ModContent.CUSTOM_LIQUID_BLOCK;
+			case ALL_SIMULATED -> b == ModContent.REALISTIC_WATER_BLOCK || b == ModContent.REALISTIC_LAVA_BLOCK || b == ModContent.REALISTIC_SLIME_BLOCK
+				|| b == ModContent.CUSTOM_LIQUID_BLOCK || b == ModContent.REALISTIC_SAND || b == ModContent.REALISTIC_GRAVEL
+				|| b == ModContent.REALISTIC_LEAVES || b == ModContent.REALISTIC_SNOW || b == ModContent.REALISTIC_FIRE
+				|| b == ModContent.REALISTIC_SOUL_FIRE;
 			default -> b == block(material);
 		};
 	}
@@ -47,6 +53,7 @@ public final class SyncMaterial {
 			case SLIME -> "slime";
 			case LEAVES -> "leaves";
 			case GRAVEL -> "gravel";
+			case ALL_SIMULATED -> "simulated blocks";
 			case CUSTOM -> "custom liquid";
 			case ALL_LIQUIDS -> "liquid";
 			default -> "water";
