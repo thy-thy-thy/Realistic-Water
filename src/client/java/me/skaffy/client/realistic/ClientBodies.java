@@ -101,6 +101,7 @@ public final class ClientBodies {
 			view = new RealisticPhysics.LevelView(level);
 			viewLevel = level;
 			world = RealisticPhysics.newWorld();
+			view.clearShapes();
 		}
 		view.clear();
 		world.bodies.clear();

@@ -31,6 +31,9 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
@@ -558,7 +561,9 @@ public final class RealisticPhysics {
 
 	public static final class LevelView implements PhysicsView {
 		private final Level level;
-		private final Long2ObjectOpenHashMap<double[][]> boxes = new Long2ObjectOpenHashMap<>();
+		private final Long2ObjectOpenHashMap<Object[]> shapes = new Long2ObjectOpenHashMap<>();
+		private final java.util.Map<Block, Double> bounceRest = new java.util.HashMap<>();
+		private static final int SHAPE_CAP = 16_384;
 		private final Long2IntOpenHashMap media = new Long2IntOpenHashMap();
 		private final it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap grips = new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap();
 		private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -572,16 +577,40 @@ public final class RealisticPhysics {
 		}
 
 		public void clear() {
-			this.boxes.clear();
 			this.media.clear();
 			this.flows.clear();
 			this.grips.clear();
 		}
 
+		/** Collision shapes survive across ticks; a changed block carries a different state and misses the cache. */
+		public void clearShapes() {
+			this.shapes.clear();
+			this.bounceRest.clear();
+		}
+
+		private static boolean positionDependent(BlockState state) {
+			Block b = state.getBlock();
+			if (b instanceof FenceBlock || b instanceof WallBlock) {
+				return true;
+			}
+			String name = b.getClass().getSimpleName();
+			return name.endsWith("PaneBlock") || name.endsWith("WallBannerBlock") || name.endsWith("SkullBlock");
+		}
+
 		@Override
 		public double bounce(int x, int y, int z) {
 			this.pos.set(x, y, z);
-			return this.level.hasChunkAt(this.pos) ? this.level.getBlockState(this.pos).getBlock().getBounceRestitution() : 0.0;
+			if (!this.level.hasChunkAt(this.pos)) {
+				return 0.0;
+			}
+			Block block = this.level.getBlockState(this.pos).getBlock();
+			Double cached = this.bounceRest.get(block);
+			if (cached != null) {
+				return cached;
+			}
+			double restitution = block.getBounceRestitution();
+			this.bounceRest.put(block, restitution);
+			return restitution;
 		}
 
 		@Override
@@ -611,16 +640,16 @@ public final class RealisticPhysics {
 		@Override
 		public double[][] boxes(int x, int y, int z) {
 			long key = BlockPos.asLong(x, y, z);
-			double[][] cached = this.boxes.get(key);
-			if (cached != null) {
-				return cached;
-			}
 			this.pos.set(x, y, z);
+			BlockState state = this.level.hasChunkAt(this.pos) ? this.level.getBlockState(this.pos) : null;
+			Object[] cached = this.shapes.get(key);
+			if (cached != null && cached[0] == state && !positionDependent(state)) {
+				return (double[][]) cached[1];
+			}
 			double[][] out;
-			if (!this.level.hasChunkAt(this.pos)) {
+			if (state == null) {
 				out = new double[][]{{x, y, z, x + 1, y + 1, z + 1}};
 			} else {
-				BlockState state = this.level.getBlockState(this.pos);
 				VoxelShape shape = state.getCollisionShape(this.level, this.pos);
 				if (shape.isEmpty()) {
 					out = NONE;
@@ -633,7 +662,12 @@ public final class RealisticPhysics {
 					}
 				}
 			}
-			this.boxes.put(key, out);
+			if (!positionDependent(state)) {
+				if (this.shapes.size() >= SHAPE_CAP) {
+					this.shapes.clear();
+				}
+				this.shapes.put(key, new Object[]{state, out});
+			}
 			return out;
 		}
 
