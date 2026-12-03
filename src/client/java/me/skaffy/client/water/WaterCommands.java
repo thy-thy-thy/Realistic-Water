@@ -43,6 +43,31 @@ public final class WaterCommands {
 				c.getSource().sendFeedback(Component.literal(WaterWorld.get().statsLine()));
 				return 1;
 			}))
+			.then(op("profile").executes(c -> {
+				boolean on = !me.skaffy.client.perf.Perf.profiling;
+				me.skaffy.client.perf.Perf.enable(on);
+				c.getSource().sendFeedback(Component.literal(on ? "Timing every pass now; use /water profile again to stop"
+					: "Stopped timing passes"));
+				return 1;
+			}).then(literal("on").executes(c -> {
+				me.skaffy.client.perf.Perf.enable(true);
+				c.getSource().sendFeedback(Component.literal("Timing every pass now"));
+				return 1;
+			})).then(literal("off").executes(c -> {
+				me.skaffy.client.perf.Perf.enable(false);
+				c.getSource().sendFeedback(Component.literal("Stopped timing passes"));
+				return 1;
+			})).then(literal("show").executes(c -> {
+				c.getSource().sendFeedback(Component.literal("GPU passes:\n" + me.skaffy.client.perf.Perf.gpuReport() + "\nCPU tick work:\n"
+					+ me.skaffy.client.perf.Perf.cpuReport()));
+				return 1;
+			})))
+			.then(op("benchmark").executes(c -> benchmark(c, me.skaffy.client.perf.WaterBenchmark.DEFAULT_TARGET))
+				.then(literal("stop").executes(c -> {
+					me.skaffy.client.perf.WaterBenchmark.stop(c.getSource());
+					return 1;
+				}))
+				.then(argument("target", IntegerArgumentType.integer(1, 1000)).executes(c -> benchmark(c, IntegerArgumentType.getInteger(c, "target")))))
 			.then(op("pause").executes(c -> {
 				boolean paused = WaterWorld.get().togglePause();
 				c.getSource().sendFeedback(Component.literal(paused ? "Simulation paused" : "Simulation running"));
@@ -162,6 +187,11 @@ public final class WaterCommands {
 				.then(argument("seconds", DoubleArgumentType.doubleArg(0.05))
 					.executes(c -> render(c, 60))
 					.then(argument("fps", IntegerArgumentType.integer(1, 240)).executes(c -> render(c, IntegerArgumentType.getInteger(c, "fps")))))));
+	}
+
+	private static int benchmark(CommandContext<FabricClientCommandSource> c, int target) {
+		me.skaffy.client.perf.WaterBenchmark.start(c.getSource(), target);
+		return 1;
 	}
 
 	private static int freeze(CommandContext<FabricClientCommandSource> c, String phase) {

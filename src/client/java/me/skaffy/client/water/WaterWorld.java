@@ -25,6 +25,7 @@ import me.skaffy.client.compat.FrameTarget;
 import me.skaffy.client.compat.ShaderCompat;
 import me.skaffy.client.fluid.FluidSplats;
 import me.skaffy.client.soft.SoftSplats;
+import me.skaffy.client.perf.Perf;
 import me.skaffy.client.vk.Desc;
 import me.skaffy.client.vk.Vk;
 import me.skaffy.client.vk.VkBuf;
@@ -1314,6 +1315,10 @@ double x, double y, double z, float eighths) {
 	}
 
 	public void tick(Minecraft mc) {
+		me.skaffy.client.perf.Perf.time("water world tick", () -> tickNow(mc));
+	}
+
+	private void tickNow(Minecraft mc) {
 		ClientLevel level = mc.level;
 		this.followLevel(level);
 		if (level == null) {
@@ -2085,6 +2090,7 @@ double x, double y, double z, float eighths) {
 
 	public void renderFrame(@Nullable FrameTarget target) {
 		Minecraft mc = Minecraft.getInstance();
+		me.skaffy.client.perf.WaterBenchmark.frame();
 		this.followLevel(mc.level);
 		if (this.regions.isEmpty() && this.background.isEmpty() && !OceanMode.active() && !RealisticGrass.get().wanted()
 			&& !me.skaffy.client.trees.RealisticTrees.get().wanted() && !me.skaffy.client.jelly.JellyWorld.wanted()
@@ -2482,6 +2488,7 @@ double x, double y, double z, float eighths) {
 		if (active.isEmpty() && !drawOcean && !grassNow && !treesNow && !jellyNow && !iceNow && !snowNow || target == null) {
 			this.retire(level, merged, drained);
 			Vk.endFrame();
+			Perf.collect();
 			this.frameCounter++;
 			return;
 		}
@@ -2524,6 +2531,7 @@ double x, double y, double z, float eighths) {
 
 		VkCommandBuffer cb = Vk.encoder().allocateAndBeginTransientCommandBuffer();
 		Vk.beginRecording(cb);
+		Perf.openFrame(cb);
 		Vk.barrier(cb);
 		if (target.layer()) {
 			VkTex.copy(cb, target.depthImage(), depthImage, VK10.VK_IMAGE_ASPECT_DEPTH_BIT, width, height);
@@ -2619,12 +2627,14 @@ double x, double y, double z, float eighths) {
 			}
 		}
 		Vk.interleave(cb, recordings);
+		Perf.mark(cb, "fluid simulation");
 		Vk.barrier(cb);
 		for (WaterRenderer.Body body : packBodies) {
 			if (!body.region().material.isLeaves()) {
 				body.region().recordPackMesh(cb, body.ubo());
 			}
 		}
+		Perf.mark(cb, "shadow and pack meshes");
 		Vk.barrier(cb);
 		this.lateSand.clear();
 		this.lateLeaves.clear();
@@ -2686,34 +2696,41 @@ double x, double y, double z, float eighths) {
 			if (snowUbo != null) {
 				me.skaffy.client.snow.SnowCover.get().record(cb, snowUbo, width, height, colorFormat, target.colorView(), depthView, lightmap, packShadowView,
 					frameDt);
+				Perf.mark(cb, "snow");
 				Vk.barrier(cb);
 			}
 			if (treeUbo != null) {
 				this.treeRenderer.record(cb, treeUbo, width, height, colorFormat, target.colorView(), depthView, lightmap, packShadowView, frameDt,
 					this.rain != null && WaterSettings.realisticRain ? this.rain.leafHits(level) : null);
+				Perf.mark(cb, "trees");
 				Vk.barrier(cb);
 			}
 			if (grassUbo != null) {
 				GrassFlow flow = this.grassFlow;
 				this.grassRenderer.record(cb, grassUbo, width, height, colorFormat, target.colorView(), depthImage, depthView, lightmap, packShadowView,
 					frameDt, buf -> flow.record(cb, buf, waterBodies));
+				Perf.mark(cb, "grass");
 				Vk.barrier(cb);
 			}
 			if (!sandBodies.isEmpty()) {
 				this.sandRenderer.record(cb, sandBodies, width, height, colorFormat, target.colorView(), depthView, lightmap);
+				Perf.mark(cb, "sand");
 				Vk.barrier(cb);
 			}
 			if (!leafBodies.isEmpty()) {
 				this.leafRenderer.record(cb, leafBodies, width, height, colorFormat, target.colorView(), depthView, lightmap);
+				Perf.mark(cb, "leaf piles");
 				Vk.barrier(cb);
 			}
 			if (!waterBodies.isEmpty() && IceCrystalRenderer.wanted()) {
 				this.crystalRenderer.record(cb, waterBodies, width, height, colorFormat, target.colorView(), depthView, lightmap);
+				Perf.mark(cb, "ice crystals");
 				Vk.barrier(cb);
 			}
 			if (jellyUbo != null) {
 				me.skaffy.client.jelly.JellyWorld.record(cb, jellyUbo, width, height, colorFormat, target.colorImage(), target.colorView(), depthImage,
 					depthView, lightmap);
+				Perf.mark(cb, "jelly");
 				Vk.barrier(cb);
 			}
 		}
@@ -2739,6 +2756,7 @@ double x, double y, double z, float eighths) {
 		this.hotDrawnEarly = false;
 		if (!target.layer() && this.lateIceUbo != null && me.skaffy.client.heat.HotBlocks.wanted()) {
 			me.skaffy.client.heat.HotBlocks.record(cb, this.lateIceUbo, width, height, target.colorFormat(), target.colorView(), target.depthView());
+			Perf.mark(cb, "glowing hot blocks");
 			Vk.barrier(cb);
 			this.hotDrawnEarly = true;
 		}
@@ -2783,6 +2801,7 @@ double x, double y, double z, float eighths) {
 				}
 			}
 		}
+		Perf.mark(cb, "surface mesh, reflections and composite");
 		Vk.barrier(cb);
 		if (!target.layer() && !steamBodies.isEmpty()) {
 			List<WaterRenderer.Body> drawNow = new ArrayList<>();
@@ -2798,14 +2817,17 @@ double x, double y, double z, float eighths) {
 			}
 			if (!drawNow.isEmpty()) {
 				this.steamRenderer.record(cb, drawNow, width, height, colorFormat, target.colorView(), depthView, lightmap);
+				Perf.mark(cb, "steam and fire smoke");
 				Vk.barrier(cb);
 			}
 		}
+		Perf.closeFrame(cb);
 		Vk.endRecording();
 		Vk.check(VK10.vkEndCommandBuffer(cb), "vkEndCommandBuffer");
 		Vk.encoder().execute(cb);
 		this.retire(level, merged, drained);
 		Vk.endFrame();
+		Perf.collect();
 		this.frameCounter++;
 		if (this.freezeForceFrames > 0) {
 			this.freezeForceFrames--;
