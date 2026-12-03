@@ -23,6 +23,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -303,16 +304,27 @@ public final class FireWorld {
 		Vec3 eye = mc.player.getEyePosition();
 		double range = WaterSettings.fireRange;
 		double r2 = range * range;
+		int cx = Mth.floor(eye.x) >> 4;
+		int cz = Mth.floor(eye.z) >> 4;
+		int span = (int)Math.ceil(range / 16.0);
 		List<Source> near = new ArrayList<>();
 		List<Double> dist = new ArrayList<>();
-		for (Source s : this.sources.values()) {
-			double dx = BlockPos.getX(s.pos) + 0.5 - eye.x;
-			double dy = BlockPos.getY(s.pos) + 0.5 - eye.y;
-			double dz = BlockPos.getZ(s.pos) + 0.5 - eye.z;
-			double d2 = dx * dx + dy * dy + dz * dz;
-			if (d2 <= r2) {
-				near.add(s);
-				dist.add(d2);
+		for (int dz = -span; dz <= span; dz++) {
+			for (int dx = -span; dx <= span; dx++) {
+				LongOpenHashSet set = this.byChunk.get(chunkKey(cx + dx, cz + dz));
+				if (set == null) {
+					continue;
+				}
+				for (long pos : set) {
+					double dxp = BlockPos.getX(pos) + 0.5 - eye.x;
+					double dyp = BlockPos.getY(pos) + 0.5 - eye.y;
+					double dzp = BlockPos.getZ(pos) + 0.5 - eye.z;
+					double d2 = dxp * dxp + dyp * dyp + dzp * dzp;
+					if (d2 <= r2) {
+						near.add(this.sources.get(pos));
+						dist.add(d2);
+					}
+				}
 			}
 		}
 		Integer[] order = new Integer[near.size()];
