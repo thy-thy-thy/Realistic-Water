@@ -22,6 +22,7 @@ layout(std430, binding = 10) readonly buffer WwCount { int wwCount[]; };
 layout(std430, binding = 11) readonly buffer Count { int cellCount[]; };
 layout(std430, binding = 12) readonly buffer Heat { int cellHeat[]; };
 layout(std430, binding = 14) buffer HeatEvents { uint eventCount; uint eventPad0; uint eventPad1; uint eventPad2; vec4 events[]; };
+layout(std430, binding = 17) readonly buffer AwakeIdx { uint awake[]; };
 layout(push_constant) uniform PC { ivec4 a; ivec4 b; } pc;
 #define REGION_LIGHT_BINDING 13
 #include "region_light.glsl"
@@ -592,10 +593,11 @@ bool oceanRelax(vec3 x, inout vec3 v, inout vec3 dx, inout uint seed, out float 
 }
 
 void main() {
-    uint i = GID_U;
-    if (i >= counters[pc.a.x]) {
+    uint slot = GID_U;
+    if (slot >= counters[pc.b.w]) {
         return;
     }
+    uint i = awake[slot];
     Particle p = SRC_AT(i);
     if (p.pos.w < 0.0) {
         return;

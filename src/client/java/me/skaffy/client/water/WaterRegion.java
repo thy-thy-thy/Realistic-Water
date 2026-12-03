@@ -54,6 +54,8 @@ public final class WaterRegion implements AutoCloseable {
 	static final int C_HEATED = 5;
 	static final int C_MAX_TEMP = 15;
 	static final int C_DIR_SPEED = 16;
+	/** Number of particles in {@link #awake}: the compact list of fluid particles that still need grid work. */
+	static final int C_AWAKE_LIST = 17;
 	static final long STATS_SLOT = 96;
 	static final long ARGS_FLUID_DISPATCH = 0;
 	static final long ARGS_WW_DISPATCH = 16;
@@ -62,6 +64,8 @@ public final class WaterRegion implements AutoCloseable {
 	static final long ARGS_GRAIN_DRAW = 80;
 	static final long ARGS_DROPLET_DRAW = 96;
 	static final long ARGS_GRAIN_FAR_DRAW = 112;
+	/** Indirect dispatch groups for the awake particle list, written by args.comp after compaction. */
+	static final long ARGS_AWAKE_DISPATCH = 128;
 	static final int AABB_BIAS = 1 << 20;
 	static final int MAX_REMOVE = 16;
 	private static final int INITIAL_PARTICLES = 262_144;
@@ -149,14 +153,14 @@ public final class WaterRegion implements AutoCloseable {
 				new ComputeProgram("args.comp", U, S, S),
 				new ComputeProgram("emit.comp", U, S, S, S, S, S),
 				new ComputeProgram("clear_box.comp", U, S, S, S, S, S, S),
-				new ComputeProgram("p2g.comp", p2gTile(9), U, S, S, S, S, S, S, S, S),
+				new ComputeProgram("p2g.comp", p2gTile(9), U, S, S, S, S, S, S, S, S, S),
 				new ComputeProgram("classify.comp", U, S, S, S, S),
 				new ComputeProgram("faces.comp", U, S, S, S, S, S, S),
 				new ComputeProgram("divergence.comp", U, S, S, S, S, S),
 				new ComputeProgram("project.comp", U, S, S, S, S),
 				new ComputeProgram("extrapolate.comp", U, S, S, S),
 				new ComputeProgram("potential.comp", U, S, S, S, S),
-				new ComputeProgram("g2p.comp", U, S, S, S, S, S, S, S, S, S, S, S, S, S, S, S, S),
+				new ComputeProgram("g2p.comp", U, S, S, S, S, S, S, S, S, S, S, S, S, S, S, S, S, S),
 				new ComputeProgram("ww_update.comp", U, S, S, S, S, S, S, S, S),
 				new ComputeProgram("inflow.comp", U, S, S, S, S, S),
 				new ComputeProgram("probe.comp", U, S, S, S),
@@ -186,7 +190,8 @@ public final class WaterRegion implements AutoCloseable {
 				new ComputeProgram("ocean_fill.comp", U, S, S, S, S, S, S),
 				new ComputeProgram("ocean_height.comp", U, S, S, S, S, S),
 				new ComputeProgram("leaf_tally.comp", U, S, S, S),
-				new ComputeProgram("leaf_expire.comp", U, S, S, S)
+				new ComputeProgram("leaf_expire.comp", U, S, S, S),
+				new ComputeProgram("compact.comp", U, S, S, S, S, S, S, S, S, S)
 			};
 		}
 		return programs;
@@ -290,6 +295,9 @@ public final class WaterRegion implements AutoCloseable {
 	int wwCur;
 	final VkBuf counters;
 	final VkBuf args;
+	/** Indices of fluid particles that are still moving; rebuilt by compact.comp every step. */
+	VkBuf awake;
+	VkBuf cellAwake;
 	private final VkBuf emitterRing;
 	private final VkBuf statsReadback;
 	private final int[][] slotOrigin = new int[Vk.FRAME_RING][];
@@ -429,7 +437,10 @@ public final class WaterRegion implements AutoCloseable {
 			this.dropletIds = VkBuf.device((long) this.fluidCapacity * 4L, 0);
 		}
 		this.counters = VkBuf.device(STATS_SLOT, 0);
-		this.args = VkBuf.device(128, VkBuf.INDIRECT);
+		this.args = VkBuf.device(144, VkBuf.INDIRECT);
+		if (material.isFluidSim()) {
+			this.awake = VkBuf.device((long) this.fluidCapacity * 4L, 0);
+		}
 		this.emitterRing = VkBuf.upload((long) Vk.FRAME_RING * MAX_EMITTERS_PER_FRAME * EMITTER_BYTES, VkBuf.STORAGE);
 		this.statsReadback = VkBuf.readback(Vk.FRAME_RING * STATS_SLOT);
 		for (int i = 0; i < Vk.FRAME_RING * STATS_SLOT; i += 4) {
@@ -1006,6 +1017,7 @@ public final class WaterRegion implements AutoCloseable {
 			this.cellHeat = VkBuf.device(this.numCells * 4L, 0);
 			this.wwCount[0] = VkBuf.device(this.numCells * 4L, 0);
 			this.wwCount[1] = VkBuf.device(this.numCells * 4L, 0);
+			this.cellAwake = VkBuf.device(this.numCells * 4L, 0);
 			this.solver = new PressureSolver(this.nx, this.ny, this.nz);
 		}
 		this.mesher = new SurfaceMesher(this.nx, this.ny, this.nz, subdivision);
@@ -1021,7 +1033,7 @@ public final class WaterRegion implements AutoCloseable {
 	private void releaseGrid() {
 		for (AutoCloseable c : new AutoCloseable[]{
 			this.accum, this.vel, this.velOld, this.valid0, this.valid1, this.cellCount, this.cellDens, this.cellFlags, this.staticSolid,
-			this.pressure, this.divergence, this.potential, this.cellHeat, this.wwCount[0], this.wwCount[1], this.mpmGrid, this.solver, this.mesher
+			this.pressure, this.divergence, this.potential, this.cellHeat, this.wwCount[0], this.wwCount[1], this.cellAwake, this.mpmGrid, this.solver, this.mesher
 		}) {
 			if (c != null) {
 				Vk.destroyLater(c);
@@ -1032,6 +1044,7 @@ public final class WaterRegion implements AutoCloseable {
 		this.cellCount = this.cellDens = this.cellFlags = this.staticSolid = null;
 		this.pressure = this.divergence = this.potential = this.cellHeat = null;
 		this.wwCount[0] = this.wwCount[1] = null;
+		this.cellAwake = null;
 		this.mpmGrid = null;
 		this.solver = null;
 		this.mesher = null;
@@ -1278,6 +1291,10 @@ public final class WaterRegion implements AutoCloseable {
 			} else if (!this.material.isGas()) {
 				Vk.destroyLater(this.dropletIds);
 				this.dropletIds = VkBuf.device((long) next * 4L, 0);
+				if (this.awake != null) {
+					Vk.destroyLater(this.awake);
+					this.awake = VkBuf.device((long) next * 4L, 0);
+				}
 			}
 			this.fluidCapacity = next;
 		}
@@ -1587,6 +1604,11 @@ public final class WaterRegion implements AutoCloseable {
 	boolean heating() {
 		return this.material == Material.WATER && WaterSettings.waterTemperature
 			&& (this.lastHeated > 0 || this.lastMaxTemp > WaterSettings.steamWispTemperature);
+	}
+
+	/** Whether this pool may park settled particles instead of simulating them every step. */
+	private boolean restAllowed() {
+		return this.material == Material.WATER && WaterSettings.fluidRestTime > 0.0F && this.ocean == null && !this.heating();
 	}
 
 	boolean whitewaterOn() {
@@ -2216,64 +2238,91 @@ public final class WaterRegion implements AutoCloseable {
 			Desc.ssbo(this.cellHeat), this.accum.part1());
 		p[2].dispatch(cb, ComputeProgram.groups((long) boxCells(box) + boxFaces(box), 256), 1, 1);
 
+		boolean rest = restAllowed();
+		this.counters.fill(cb, C_AWAKE_LIST * 4L, 4, 0);
+		Vk.barrier(cb);
+		this.cellAwake.fill(cb, 0);
+		Vk.barrier(cb);
+
 		p[0].bind(cb, ubo, Desc.ssbo(this.counters), Desc.ssbo(this.args));
-		p[0].push(cb, C_FLUID + src, C_WW + wwSrc);
+		p[0].push(cb, C_FLUID + src, C_WW + wwSrc, C_AWAKE_LIST);
 		p[0].dispatch(cb, 1, 1, 1);
 		Vk.barrier(cb);
 
-		p[3].bind(cb, ubo, this.particles[src].part0(), this.accum.part0(), Desc.ssbo(this.cellCount), Desc.ssbo(this.cellDens),
-			Desc.ssbo(this.counters), Desc.ssbo(this.cellHeat), this.accum.part1(), this.particles[src].part1());
-		p[3].push(cb, C_FLUID + src);
-		p[3].dispatchIndirect(cb, this.args, ARGS_FLUID_DISPATCH);
+		p[41].bind(cb, ubo, this.particles[src].part0(), Desc.ssbo(this.counters), Desc.ssbo(this.awake), Desc.ssbo(this.cellAwake),
+			this.particles[dst].part0(), this.particles[dst].part1(), Desc.ssbo(this.cellDens), Desc.ssbo(this.cellCount),
+			this.particles[src].part1());
+		p[41].push(cb, 0, C_FLUID + src, C_FLUID + dst, C_AWAKE_LIST);
+		p[41].dispatchIndirect(cb, this.args, ARGS_FLUID_DISPATCH);
+		Vk.barrier(cb);
+		p[41].push(cb, rest ? 1 : 0, C_FLUID + src, C_FLUID + dst, C_AWAKE_LIST);
+		p[41].dispatchIndirect(cb, this.args, ARGS_FLUID_DISPATCH);
+		Vk.barrier(cb);
+		p[0].dispatch(cb, 1, 1, 1);
 		Vk.barrier(cb);
 
-		p[4].bind(cb, ubo, Desc.ssbo(this.staticSolid), Desc.ssbo(this.cellCount), Desc.ssbo(this.cellFlags),
-			Desc.ssbo(this.cellHeat != null ? this.cellHeat : this.cellCount));
-		p[4].dispatch(cb, cellGroups, 1, 1);
-		Vk.barrier(cb);
+		boolean settled = rest && this.lastAwake == 0 && this.lastWhitewaterCount <= WaterSettings.fluidRestWhitewater
+			&& this.lastAwakeFrame > this.wakeFrame && this.pending.isEmpty() && this.removals.isEmpty() && this.absorbQueue.isEmpty()
+			&& this.pendingShift == null && !this.solidsFullUpload && this.solidPatches.isEmpty() && this.solidRangeHi <= this.solidRangeLo
+			&& !this.freshGrid;
 
-		p[5].bind(cb, ubo, this.accum.part0(), Desc.ssbo(this.vel), Desc.ssbo(this.velOld), Desc.ssbo(this.valid0), Desc.ssbo(this.cellFlags),
-			this.accum.part1());
-		p[5].dispatch(cb, faceGroups, 1, 1);
-		Vk.barrier(cb);
+		if (!settled) {
+			p[3].bind(cb, ubo, this.particles[src].part0(), this.accum.part0(), Desc.ssbo(this.cellCount), Desc.ssbo(this.cellDens),
+				Desc.ssbo(this.counters), Desc.ssbo(this.cellHeat), this.accum.part1(), this.particles[src].part1(), Desc.ssbo(this.awake));
+			p[3].push(cb, C_FLUID + src, C_AWAKE_LIST);
+			p[3].dispatchIndirect(cb, this.args, ARGS_AWAKE_DISPATCH);
+			Vk.barrier(cb);
 
-		if (this.viscosityValue() > 0.0F && this.viscosityIterations() > 0) {
-			this.viscosity(cb, ubo, faceGroups);
+			p[4].bind(cb, ubo, Desc.ssbo(this.staticSolid), Desc.ssbo(this.cellCount), Desc.ssbo(this.cellFlags),
+				Desc.ssbo(this.cellHeat != null ? this.cellHeat : this.cellCount));
+			p[4].dispatch(cb, cellGroups, 1, 1);
+			Vk.barrier(cb);
+
+			p[5].bind(cb, ubo, this.accum.part0(), Desc.ssbo(this.vel), Desc.ssbo(this.velOld), Desc.ssbo(this.valid0), Desc.ssbo(this.cellFlags),
+				this.accum.part1());
+			p[5].dispatch(cb, faceGroups, 1, 1);
+			Vk.barrier(cb);
+
+			if (this.viscosityValue() > 0.0F && this.viscosityIterations() > 0) {
+				this.viscosity(cb, ubo, faceGroups);
+			}
+
+			p[6].bind(cb, ubo, Desc.ssbo(this.vel), Desc.ssbo(this.cellFlags), Desc.ssbo(this.cellDens), Desc.ssbo(this.divergence),
+				Desc.ssbo(this.pressure));
+			p[6].dispatch(cb, cellGroups, 1, 1);
+			Vk.barrier(cb);
+
+			this.solver.solve(cb, ubo, this.cellFlags, this.divergence, this.pressure, Math.max(1, WaterSettings.cgIterations), box);
+
+			p[7].bind(cb, ubo, Desc.ssbo(this.vel), Desc.ssbo(this.cellFlags), Desc.ssbo(this.pressure), Desc.ssbo(this.valid0));
+			p[7].dispatch(cb, faceGroups, 1, 1);
+			Vk.barrier(cb);
+
+			VkBuf[] valid = {this.valid0, this.valid1};
+			for (int k = 0; k < WaterSettings.extrapolationLayers; k++) {
+				p[8].bind(cb, ubo, Desc.ssbo(this.vel), Desc.ssbo(valid[k % 2]), Desc.ssbo(valid[(k + 1) % 2]));
+				p[8].dispatch(cb, faceGroups, 1, 1);
+				Vk.barrier(cb);
+			}
+
+			if (ww) {
+				p[9].bind(cb, ubo, Desc.ssbo(this.vel), Desc.ssbo(this.cellFlags), Desc.ssbo(this.cellDens), Desc.ssbo(this.potential));
+				p[9].dispatch(cb, cellGroups, 1, 1);
+				Vk.barrier(cb);
+			}
 		}
 
-		p[6].bind(cb, ubo, Desc.ssbo(this.vel), Desc.ssbo(this.cellFlags), Desc.ssbo(this.cellDens), Desc.ssbo(this.divergence),
-			Desc.ssbo(this.pressure));
-		p[6].dispatch(cb, cellGroups, 1, 1);
-		Vk.barrier(cb);
-
-		this.solver.solve(cb, ubo, this.cellFlags, this.divergence, this.pressure, Math.max(1, WaterSettings.cgIterations), box);
-
-		p[7].bind(cb, ubo, Desc.ssbo(this.vel), Desc.ssbo(this.cellFlags), Desc.ssbo(this.pressure), Desc.ssbo(this.valid0));
-		p[7].dispatch(cb, faceGroups, 1, 1);
-		Vk.barrier(cb);
-
-		VkBuf[] valid = {this.valid0, this.valid1};
-		for (int k = 0; k < WaterSettings.extrapolationLayers; k++) {
-			p[8].bind(cb, ubo, Desc.ssbo(this.vel), Desc.ssbo(valid[k % 2]), Desc.ssbo(valid[(k + 1) % 2]));
-			p[8].dispatch(cb, faceGroups, 1, 1);
+		if (!settled) {
+			p[10].bind(cb, ubo,
+				this.particles[src].part0(), this.particles[dst].part0(), Desc.ssbo(this.counters),
+				Desc.ssbo(this.vel), Desc.ssbo(this.velOld), Desc.ssbo(this.cellFlags), Desc.ssbo(this.staticSolid),
+				Desc.ssbo(this.potential), this.whitewater[wwDst].part0(), Desc.ssbo(this.wwCount[wwSrc]), Desc.ssbo(this.cellCount),
+				Desc.ssbo(this.cellHeat), Desc.ssbo(this.light), Desc.ssbo(this.heatEventBuffer(Vk.ringSlot())), this.particles[src].part1(),
+				this.particles[dst].part1(), Desc.ssbo(this.awake));
+			p[10].push(cb, C_FLUID + src, C_FLUID + dst, 0, this.seed++, C_WW + wwDst, ww ? 1 : 0, MAX_HEAT_EVENTS, C_AWAKE_LIST);
+			p[10].dispatchIndirect(cb, this.args, ARGS_AWAKE_DISPATCH);
 			Vk.barrier(cb);
 		}
-
-		if (ww) {
-			p[9].bind(cb, ubo, Desc.ssbo(this.vel), Desc.ssbo(this.cellFlags), Desc.ssbo(this.cellDens), Desc.ssbo(this.potential));
-			p[9].dispatch(cb, cellGroups, 1, 1);
-			Vk.barrier(cb);
-		}
-
-		p[10].bind(cb, ubo,
-			this.particles[src].part0(), this.particles[dst].part0(), Desc.ssbo(this.counters),
-			Desc.ssbo(this.vel), Desc.ssbo(this.velOld), Desc.ssbo(this.cellFlags), Desc.ssbo(this.staticSolid),
-			Desc.ssbo(this.potential), this.whitewater[wwDst].part0(), Desc.ssbo(this.wwCount[wwSrc]), Desc.ssbo(this.cellCount),
-			Desc.ssbo(this.cellHeat), Desc.ssbo(this.light), Desc.ssbo(this.heatEventBuffer(Vk.ringSlot())), this.particles[src].part1(),
-			this.particles[dst].part1());
-		p[10].push(cb, C_FLUID + src, C_FLUID + dst, 0, this.seed++, C_WW + wwDst, ww ? 1 : 0, MAX_HEAT_EVENTS);
-		p[10].dispatchIndirect(cb, this.args, ARGS_FLUID_DISPATCH);
-		Vk.barrier(cb);
 
 		if (ww) {
 			p[11].bind(cb, ubo,
