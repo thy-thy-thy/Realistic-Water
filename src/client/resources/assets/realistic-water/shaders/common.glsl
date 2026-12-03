@@ -125,10 +125,6 @@ bool isWater() {
     return G.matA.x < 0.5;
 }
 
-bool heatOn() {
-    return G.heatA.x > 0.5 && (isWater() || isLava());
-}
-
 #define HEAT_FP 256.0
 
 #define WW_VAPOUR 3.0
@@ -164,6 +160,11 @@ bool isCustom() {
 
 bool stickyLiquid() {
     return isSlime() || isCustom();
+}
+
+// Thermodynamics runs for water and lava; lava vel.w carries temperature instead of a rest counter.
+bool heatOn() {
+    return G.heatA.x > 0.5 && (isWater() || isLava());
 }
 
 #define NX G.dims.x
