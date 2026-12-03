@@ -86,8 +86,10 @@ void main() {
         uint slot = atomicAdd(counters[pc.a.w], 1u);
         if (slot < uint(G.caps.x)) {
             awake[slot] = i;
+            return;
         }
-        return;
+        // The awake list is full, so keep the particle as static water instead of losing it.
+        asleep = true;
     }
 
     uint slot = atomicAdd(counters[pc.a.z], 1u);

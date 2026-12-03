@@ -2294,7 +2294,9 @@ public final class WaterRegion implements AutoCloseable {
 		p[41].push(cb, 0, C_FLUID + src, C_FLUID + dst, C_AWAKE_LIST);
 		p[41].dispatchIndirect(cb, this.args, ARGS_FLUID_DISPATCH);
 		Vk.barrier(cb);
-		p[41].push(cb, rest ? 1 : 0, C_FLUID + src, C_FLUID + dst, C_AWAKE_LIST, WaterSettings.surfaceDepthCap);
+		// Phase 1 always runs so every particle lands in either the awake list or the parked buffer;
+		// resting is gated by b.x and the depth cap by b.y, matching compact.comp.
+		p[41].push(cb, 1, C_FLUID + src, C_FLUID + dst, C_AWAKE_LIST, rest ? 1 : 0, WaterSettings.surfaceDepthCap, 0);
 		p[41].dispatchIndirect(cb, this.args, ARGS_FLUID_DISPATCH);
 		Vk.barrier(cb);
 		p[0].dispatch(cb, 1, 1, 1);
