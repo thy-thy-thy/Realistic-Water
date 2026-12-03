@@ -38,6 +38,12 @@ vec3 gCustomColor = vec3(0.0);
 vec3 gCustomAbsorb = vec3(0.0);
 vec3 gCustomScatter = vec3(0.0);
 
+// Water clarity rides in absorb.w: above 1 light travels further, so shallow edges and puddles stay
+// transparent and only deep water turns blue; below 1 water dims quickly.
+float clarityAt() {
+    return max(G.absorb.w, 0.0);
+}
+
 vec3 customHue(float h) {
     vec3 rgb = clamp(abs(fract(h + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
     return pow(mix(vec3(1.0), rgb, 0.85), vec3(2.2));
@@ -60,7 +66,11 @@ vec3 customColorAt(vec3 world) {
 void setCustomColor(vec3 world) {
     gCustomSet = true;
     gCustomColor = customColorAt(world);
-    gCustomAbsorb = (1.0 - gCustomColor) * G.liquidC.x;
+    // Beer-Lambert absorption driven by the liquid's own tint: it drinks the complement of its colour,
+    // squared so the deep colour stays rich instead of grey, scaled by the opacity-driven coefficient.
+    float turbidity = clamp(G.liquidB.w, 0.0, 1.0);
+    vec3 drink = 1.0 - gCustomColor;
+    gCustomAbsorb = drink * drink * G.liquidC.x * (0.55 + 0.9 * turbidity);
     gCustomScatter = gCustomColor * G.liquidC.y;
 }
 vec3 gSeaWater = vec3(-1.0);
@@ -92,7 +102,7 @@ vec4 seaColorAt(vec3 rel) {
 
 void seaLook(vec3 rel) {
     gScatter = G.scatter.rgb;
-    gAbsorb = G.absorb.rgb;
+    gAbsorb = G.absorb.rgb * clarityAt();
     gSeaWater = vec3(-1.0);
     gSeaRatio = vec3(1.0);
     if (pc.sea < 0.5 || pc.colorMap < 0.5) {
@@ -349,6 +359,7 @@ vec3 shadeStyle2Water(vec2 uv, vec3 P, vec3 V, vec3 n, float fd, float footprint
         n = rippled;
         nW = normalize(mat3(G.invView) * n);
     }
+    n = bilateralNormal(uv, n, fd);
     float lostRough = pc.sea > 0.5 ? gSeaRough : 0.0;
     float path = thickness * G.waterA.y;
 
@@ -369,7 +380,7 @@ vec3 shadeStyle2Water(vec2 uv, vec3 P, vec3 V, vec3 n, float fd, float footprint
     vec3 lightColor = vanillaLight(bs);
     vec3 under = behindAt(ruv) * mix(1.0, 0.9, smoothstep(0.0, 0.01, path));
     vec3 deep = STYLE2_DEEP * gSeaRatio * max(lightColor, vec3(0.06));
-    vec3 water = mix(under * exp(-STYLE2_ABSORB / gSeaRatio * path), deep, 1.0 - exp(-0.08 * path));
+    vec3 water = mix(under * exp(-STYLE2_ABSORB / gSeaRatio * path * clarityAt()), deep, 1.0 - exp(-0.08 * path * clarityAt()));
     if (G.compat.w > 0.0) {
         vec3 tint = gSeaWater.r >= 0.0 ? gSeaWater * VANILLA_WATER_TEXTURE * lightColor : STYLE2_DEEP / STYLE2_DEEP.b * 0.6 * lightColor;
         water = mix(water, tint, G.compat.w);
@@ -753,6 +764,7 @@ vec3 shadeCustomClear(vec2 uv, vec3 n, float fd, float sceneDist, vec2 bs) {
     float stretched = footprint / max(abs(dot(n, V)), 0.02);
     vec3 wrinkled = rippleNormal(n, P, stretched);
     n = normalize(mix(n, wrinkled, smoothstep(0.0, 0.15, dot(wrinkled, V))));
+    n = bilateralNormal(uv, n, fd);
     vec2 offset = n.xy * G.waterA.z * clamp(thickness, 0.0, 2.0) / max(fd, 1.0);
     vec2 ruv = clamp(uv + offset, vec2(0.0), vec2(1.0));
     float refrDist = linearDepth(texture(sceneDepth, ruv).r);

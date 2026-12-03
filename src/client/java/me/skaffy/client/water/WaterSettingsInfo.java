@@ -302,6 +302,8 @@ public final class WaterSettingsInfo {
 			"Blue part of the colour light picks up inside water.");
 		num("scatterDensity", "Scatter density", Cost.NONE, LOOK, 0, 5, 0.01,
 			"How murky water is: higher shows more of the scatter colour and less of what's behind it.");
+		num("waterClarity", "Water clarity", Cost.NONE, LOOK, 0.25, 2.5, 0.01,
+			"How far light travels through water. Above 1 the water reads crystal clear: shallow edges and puddlets stay transparent and only deep water turns blue. Below 1 it dims quickly, like muddy water.");
 		num("underwaterFog", "Underwater fog", Cost.NONE, LOOK, 0, 2, 0.01,
 			"How thick the fog is when your head is under water.");
 		toggle("underwaterMirror", "Underwater mirror", Cost.NONE, LOOK,

@@ -115,6 +115,8 @@ public final class WaterSettings {
 	public static float foamMaxCoverage = 0.75F;
 	public static float foamViolence = 1.15F;
 	public static float normalSmoothing = 0.55F;
+	/** Multiplies the Beer-Lambert absorption coefficient: higher is clearer, so shallow water stays transparent. */
+	public static float waterClarity = 1.0F;
 	public static float lavaCrustStrength = 1.0F;
 	public static float lavaGlowStrength = 1.25F;
 	public static float lavaViscosity = 0.8F;

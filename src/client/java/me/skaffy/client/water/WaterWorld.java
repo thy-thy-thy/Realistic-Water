@@ -3230,7 +3230,7 @@ double x, double y, double z, float eighths) {
 			scatter = Mth.lerp(opacity * opacity, 0.12F, 0.9F);
 			density = 0.3F + 3.0F * opacity;
 		}
-		putFloats(b, o + 528, (1.0F - red) * k, (1.0F - green) * k, (1.0F - blue) * k, 0.0F);
+		putFloats(b, o + 528, (1.0F - red) * k, (1.0F - green) * k, (1.0F - blue) * k, 1.0F);
 		putFloats(b, o + 544, red * scatter, green * scatter, blue * scatter, density);
 		putFloats(b, o + 3808, liquid.get(LiquidParam.RIPPLES) * 0.8F, WaterSettings.detailScale, WaterSettings.detailSpeed, liquid.get(LiquidParam.ROUGHNESS));
 		b.putFloat(o + 3824, shine * (look == CustomLiquid.LOOK_MOLTEN ? 1.0F : 6.0F));
@@ -3285,7 +3285,7 @@ ByteBuffer b, int o, CameraRenderState camera, SkyRenderState sky, int width, in
 		absorbR = Math.max(absorbLuma + (absorbR - absorbLuma) * tint, 0.0F);
 		absorbG = Math.max(absorbLuma + (absorbG - absorbLuma) * tint, 0.0F);
 		absorbB = Math.max(absorbLuma + (absorbB - absorbLuma) * tint, 0.0F);
-		putFloats(b, o + 528, absorbR, absorbG, absorbB, 0.0F);
+		putFloats(b, o + 528, absorbR, absorbG, absorbB, Mth.clamp(WaterSettings.waterClarity, 0.0F, 2.5F));
 		float scatterR = sea ? WaterSettings.oceanScatterR : lava ? WaterSettings.lavaScatterR : WaterSettings.scatterR;
 		float scatterG = sea ? WaterSettings.oceanScatterG : lava ? WaterSettings.lavaScatterG : WaterSettings.scatterG;
 		float scatterB = sea ? WaterSettings.oceanScatterB : lava ? WaterSettings.lavaScatterB : WaterSettings.scatterB;
