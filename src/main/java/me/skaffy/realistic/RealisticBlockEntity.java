@@ -55,6 +55,7 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.Level;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.SoundType;
@@ -109,6 +110,56 @@ public class RealisticBlockEntity extends Entity {
 	private final Vector3d renderTo = new Vector3d();
 
 	private static final Map<Level, Set<RealisticBlockEntity>> LOADED = Collections.synchronizedMap(new WeakHashMap<>());
+	/** Bodies bucketed by chunk, so a nearby query touches only the chunks it overlaps instead of every loaded body. */
+	private static final Map<Level, Long2ObjectOpenHashMap<ReferenceOpenHashSet<RealisticBlockEntity>>> BUCKETS =
+		Collections.synchronizedMap(new WeakHashMap<>());
+	private long bucketKey = Long.MIN_VALUE;
+
+	@Override
+	public void setPos(double x, double y, double z) {
+		super.setPos(x, y, z);
+		this.reBucket();
+	}
+
+	private void reBucket() {
+		if (this.isRemoved()) {
+			this.unbucket();
+			return;
+		}
+		long key = chunkKey(Mth.floor(this.getX()), Mth.floor(this.getZ()));
+		if (key == this.bucketKey) {
+			return;
+		}
+		this.unbucket();
+		synchronized (BUCKETS) {
+			BUCKETS.computeIfAbsent(this.level(), level -> new Long2ObjectOpenHashMap<>())
+				.computeIfAbsent(key, k -> new ReferenceOpenHashSet<>()).add(this);
+		}
+		this.bucketKey = key;
+	}
+
+	private static long chunkKey(int blockX, int blockZ) {
+		return ((long) (blockX >> 4) << 32) | ((long) (blockZ >> 4) & 0xFFFFFFFFL);
+	}
+
+	private void unbucket() {
+		if (this.bucketKey == Long.MIN_VALUE) {
+			return;
+		}
+		synchronized (BUCKETS) {
+			Map<Long, ReferenceOpenHashSet<RealisticBlockEntity>> map = BUCKETS.get(this.level());
+			if (map != null) {
+				ReferenceOpenHashSet<RealisticBlockEntity> bucket = map.get(this.bucketKey);
+				if (bucket != null) {
+					bucket.remove(this);
+					if (bucket.isEmpty()) {
+						map.remove(this.bucketKey);
+					}
+				}
+			}
+		}
+		this.bucketKey = Long.MIN_VALUE;
+	}
 
 	public RealisticBlockEntity(EntityType<? extends RealisticBlockEntity> type, Level level) {
 		super(type, level);
@@ -123,8 +174,10 @@ public class RealisticBlockEntity extends Entity {
 			if (set != null) {
 				set.remove(this);
 			}
+			this.unbucket();
 		} else {
 			LOADED.computeIfAbsent(this.level(), level -> new ReferenceOpenHashSet<>()).add(this);
+			this.reBucket();
 		}
 	}
 
@@ -134,9 +187,32 @@ public class RealisticBlockEntity extends Entity {
 			return List.of();
 		}
 		List<RealisticBlockEntity> out = new ArrayList<>();
-		for (RealisticBlockEntity e : set) {
-			if (!e.isRemoved() && e.getBoundingBox().intersects(area)) {
-				out.add(e);
+		Map<Long, ReferenceOpenHashSet<RealisticBlockEntity>> buckets = BUCKETS.get(level);
+		if (buckets == null || buckets.isEmpty()) {
+			for (RealisticBlockEntity e : set) {
+				if (!e.isRemoved() && e.getBoundingBox().intersects(area)) {
+					out.add(e);
+				}
+			}
+			return out;
+		}
+		int minCX = Mth.floor(area.minX) >> 4;
+		int maxCX = Mth.floor(area.maxX) >> 4;
+		int minCZ = Mth.floor(area.minZ) >> 4;
+		int maxCZ = Mth.floor(area.maxZ) >> 4;
+		synchronized (BUCKETS) {
+			for (int cz = minCZ - 1; cz <= maxCZ + 1; cz++) {
+				for (int cx = minCX - 1; cx <= maxCX + 1; cx++) {
+					ReferenceOpenHashSet<RealisticBlockEntity> bucket = buckets.get(((long) cx << 32) | (cz & 0xFFFFFFFFL));
+					if (bucket == null) {
+						continue;
+					}
+					for (RealisticBlockEntity e : bucket) {
+						if (!e.isRemoved() && e.getBoundingBox().intersects(area)) {
+							out.add(e);
+						}
+					}
+				}
 			}
 		}
 		return out;
