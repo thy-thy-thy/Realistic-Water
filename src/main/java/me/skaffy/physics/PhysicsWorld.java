@@ -73,15 +73,36 @@ public final class PhysicsWorld {
 	private final class SoftTouch implements SoftBody.NodeTouch {
 		@org.jspecify.annotations.Nullable
 		SoftBody current;
+		private final List<RigidBody> candidates = new ArrayList<>();
+
+		/** Only rigid bodies overlapping the blob's bounds are scanned; nodes then touch a handful, not every body. */
+		void gather(SoftBody sb) {
+			this.candidates.clear();
+			double loX = sb.minX() - 2.0;
+			double loY = sb.minY() - 2.0;
+			double loZ = sb.minZ() - 2.0;
+			double hiX = sb.maxX() + 2.0;
+			double hiY = sb.maxY() + 2.0;
+			double hiZ = sb.maxZ() + 2.0;
+			for (RigidBody body : PhysicsWorld.this.bodies) {
+				if (body.mass > 0.0 && body.maxX > loX && body.minX < hiX && body.maxY > loY && body.minY < hiY
+					&& body.maxZ > loZ && body.minZ < hiZ) {
+					this.candidates.add(body);
+				}
+			}
+		}
 
 		@Override
 		public void touch(int index, double px, double py, double pz, double radius, double[] out) {
+			if (this.candidates.isEmpty()) {
+				return;
+			}
 			RigidBody best = null;
 			double bestDepth = 0.0;
 			double nx = 0.0;
 			double ny = 0.0;
 			double nz = 0.0;
-			for (RigidBody body : PhysicsWorld.this.bodies) {
+			for (RigidBody body : this.candidates) {
 				double lowX = px - body.minX;
 				double highX = body.maxX - px;
 				double lowY = py - body.minY;
@@ -167,26 +188,68 @@ public final class PhysicsWorld {
 	private final List<Contact> contacts = new ArrayList<>();
 	private final List<Contact> pool = new ArrayList<>();
 	private int stepCount;
+	/** Resting deadzone: bodies drifting slower than these never get fluid impulses injected. */
+	static final double REST_LINEAR = 0.06;
+	static final double REST_ANGULAR = 0.18;
+
+	private static boolean resting(RigidBody b) {
+		return b.vel.lengthSquared() < REST_LINEAR * REST_LINEAR && b.ang.lengthSquared() < REST_ANGULAR * REST_ANGULAR;
+	}
+
+	/** Nine probes over the body's bounds instead of forty per cell, so resting bodies can skip the fluid pass. */
+	private static boolean nearFluid(RigidBody b, PhysicsView view) {
+		double[] xs = {b.minX, 0.5 * (b.minX + b.maxX), b.maxX};
+		double[] ys = {b.minY, 0.5 * (b.minY + b.maxY), b.maxY};
+		double[] zs = {b.minZ, 0.5 * (b.minZ + b.maxZ), b.maxZ};
+		for (double x : xs) {
+			for (double y : ys) {
+				for (double z : zs) {
+					if (view.medium((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z)) != 0) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
 
 	public void step(PhysicsView view, double dt, Events events) {
+		int dynamicBodies = 0;
+		for (RigidBody b : this.bodies) {
+			if (dynamic(b)) {
+				dynamicBodies++;
+			}
+		}
 		for (RigidBody b : this.bodies) {
 			if (b.mass <= 0.0) {
 				continue;
 			}
 			b.flowAge += dt;
 			b.surfaceAge += dt;
+			boolean calm = resting(b);
 			if (b.kinematic) {
-				this.fluidForces(b, view, dt, events, false);
+				if (b.submerged || !calm || nearFluid(b, view)) {
+					this.fluidForces(b, view, dt, events, false, calm);
+				}
 				continue;
 			}
 			b.vel.y -= (this.gravityOf == null ? this.gravity : this.gravityOf.applyAsDouble(b)) * dt;
-			this.fluidForces(b, view, dt, events, true);
+			if (b.submerged || !calm || nearFluid(b, view)) {
+				this.fluidForces(b, view, dt, events, true, calm);
+				if (calm && b.submerged) {
+					b.vel.mul(0.35);
+					b.ang.mul(0.35);
+				}
+			} else {
+				b.submerged = false;
+			}
 		}
 		this.applyPushes(dt);
 		this.applyTurns(dt);
 		
 		for (SoftBody sb : this.softBodies) {
 			this.softTouch.current = sb;
+			this.softTouch.gather(sb);
 			sb.step(view, this.softTouch, dt, this.gravity);
 		}
 
@@ -202,15 +265,20 @@ public final class PhysicsWorld {
 				b.worldContacts = this.contacts.size() - before;
 			}
 		}
-		for (int i = 0; i < this.bodies.size(); i++) {
-			RigidBody a = this.bodies.get(i);
-			for (int j = i + 1; j < this.bodies.size(); j++) {
-				RigidBody b = this.bodies.get(j);
-				if (!dynamic(a) && !dynamic(b) || a.mass <= 0.0 || b.mass <= 0.0 || !a.overlaps(b, 0.05)) {
+		if (dynamicBodies > 1) {
+			for (int i = 0; i < this.bodies.size(); i++) {
+				RigidBody a = this.bodies.get(i);
+				if (!dynamic(a) && a.mass <= 0.0) {
 					continue;
 				}
-				this.bodyContacts(a, b);
-				this.bodyContacts(b, a);
+				for (int j = i + 1; j < this.bodies.size(); j++) {
+					RigidBody b = this.bodies.get(j);
+					if (!dynamic(a) && !dynamic(b) || a.mass <= 0.0 || b.mass <= 0.0 || !a.overlaps(b, 0.05)) {
+						continue;
+					}
+					this.bodyContacts(a, b);
+					this.bodyContacts(b, a);
+				}
 			}
 		}
 
@@ -623,7 +691,7 @@ public final class PhysicsWorld {
 		return (m & PhysicsView.WATER_MASK) / 8.0 >= fy ? 0 : -1;
 	}
 
-	private void fluidForces(RigidBody b, PhysicsView view, double dt, Events events, boolean apply) {
+	private void fluidForces(RigidBody b, PhysicsView view, double dt, Events events, boolean apply, boolean resting) {
 		Vector3d p = new Vector3d();
 		Vector3d v = new Vector3d();
 		double[] current = new double[3];
@@ -656,16 +724,22 @@ public final class PhysicsWorld {
 				double density = lavaHere ? this.lavaDensity : this.waterDensity;
 				double drag = lavaHere ? this.lavaDrag : this.waterDrag;
 				b.velocityAt(p.x, p.y, p.z, v);
-				if (simulatedFlow && !lavaHere) {
-					v.sub(b.flow);
-				} else if (view.flow((int) Math.floor(p.x), (int) Math.floor(p.y), (int) Math.floor(p.z), current)) {
-					v.sub(current[0], current[1], current[2]);
+				if (!resting) {
+					if (simulatedFlow && !lavaHere) {
+						v.sub(b.flow);
+					} else if (view.flow((int) Math.floor(p.x), (int) Math.floor(p.y), (int) Math.floor(p.z), current)) {
+						v.sub(current[0], current[1], current[2]);
+					}
 				}
 				double eighth = cell.density * 0.125 * share;
+				double lift = density * 0.125 * share * submerged * this.gravity * dt;
+				if (resting) {
+					b.applyImpulse(p.x, p.y, p.z, 0.0, lift, 0.0);
+					continue;
+				}
 				double rate = drag * submerged * density / cell.density;
 				double slow = eighth * (1.0 - Math.exp(-rate * dt));
 				double side = lavaHere ? slow : eighth * (1.0 - Math.exp(-rate * this.sidewaysWaterDrag * dt));
-				double lift = density * 0.125 * share * submerged * this.gravity * dt;
 				b.applyImpulse(p.x, p.y, p.z, -side * v.x, lift - slow * v.y, -side * v.z);
 			}
 			cell.burning = hot && cell.flammable;
