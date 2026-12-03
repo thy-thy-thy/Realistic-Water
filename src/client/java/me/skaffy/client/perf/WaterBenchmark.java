@@ -27,6 +27,8 @@ import org.jspecify.annotations.Nullable;
 public final class WaterBenchmark {
 	public static final int DEFAULT_TARGET = 120;
 	private static final long WINDOW_NANOS = 12_000_000_000L;
+	/** Rebuilding the simulation for a new preset stalls the first frames; ignore them. */
+	private static final long SETTLE_NANOS = 2_500_000_000L;
 	private static final int WARMUP_FRAMES = 20;
 
 	private record Variant(String name, int mode, Map<String, String> extra) {
@@ -56,6 +58,7 @@ public final class WaterBenchmark {
 	private int index;
 	private long windowStart;
 	private long lastFrame;
+	private long settleUntil;
 	private int warmup;
 
 	private WaterBenchmark(FabricClientCommandSource source, int targetFps) {
@@ -119,6 +122,9 @@ public final class WaterBenchmark {
 			}
 		}
 		b.lastFrame = now;
+		if (now < b.settleUntil) {
+			return;
+		}
 		if (b.windowStart == 0L) {
 			b.windowStart = now;
 		} else if (now - b.windowStart >= WINDOW_NANOS) {
@@ -146,6 +152,7 @@ public final class WaterBenchmark {
 		this.warmup = WARMUP_FRAMES;
 		this.windowStart = 0L;
 		this.lastFrame = 0L;
+		this.settleUntil = System.nanoTime() + SETTLE_NANOS;
 		Perf.reset();
 		WaterWorld.get().reload(Minecraft.getInstance().level);
 		this.source.sendFeedback(Component.literal("Testing " + variant.name() + "..."));
