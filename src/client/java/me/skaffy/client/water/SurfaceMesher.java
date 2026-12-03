@@ -271,11 +271,12 @@ final class SurfaceMesher implements AutoCloseable {
 		this.clear.dispatch(cb, groups, 1, 1);
 		Vk.barrier(cb);
 		this.zbSplat.bind(cb, ubo, particles.part0(), Desc.ssbo(counters), Desc.ssbo(this.zb), Desc.ssbo(this.depthA), particles.part1());
-		this.zbSplat.push(cb, counterIndex, skip[0], 0, 0, Program.f(WaterSettings.surfaceKernel));
+		this.zbSplat.push(cb, counterIndex, skip[0], 0, 0, Program.f(WaterSettings.scaledSurfaceKernel()), Program.f(WaterSettings.surfaceSplatWeight()));
 		this.zbSplat.dispatchIndirect(cb, dispatchArgs, WaterRegion.ARGS_FLUID_DISPATCH);
 		Vk.barrier(cb);
+		float weight = WaterSettings.surfaceSplatWeight();
 		this.zbField.bind(cb, ubo, Desc.ssbo(this.zb), this.densB.part0(), Desc.ssbo(this.depthA), this.densB.part1());
-		this.zbField.push(cb, 0, skip[1], 0, 0, Program.f(WaterSettings.surfaceRadius), Program.f(1.0F), Program.f(3.0F));
+		this.zbField.push(cb, 0, skip[1], 0, 0, Program.f(WaterSettings.surfaceRadius), Program.f(weight), Program.f(3.0F * weight));
 		this.zbField.dispatch(cb, groups, 1, 1);
 		Vk.barrier(cb);
 	}
@@ -337,8 +338,9 @@ final class SurfaceMesher implements AutoCloseable {
 		int bz = Math.ceilDiv(fineBox[5] - fineBox[2], 4);
 		this.gather.bind(cb, ubo, target.part0(), Desc.ssbo(this.start), Desc.ssbo(this.occupancy), Desc.ssbo(this.depthA), this.densB.part0(),
 			Desc.ssbo(this.blockMask), this.densB.part1(), target.part1());
-		this.gather.push(cb, 0, 0, insideDepth, 0, Program.f(WaterSettings.surfaceKernel), Program.f(WaterSettings.surfaceRadius), Program.f(1.0F),
-			Program.f(3.0F), bx, by, bz, 0);
+		float weight = WaterSettings.surfaceSplatWeight();
+		this.gather.push(cb, 0, 0, insideDepth, 0, Program.f(WaterSettings.scaledSurfaceKernel()), Program.f(WaterSettings.surfaceRadius),
+			Program.f(weight), Program.f(3.0F * weight), bx, by, bz, 0);
 		this.gather.dispatch(cb, bx * by * bz, 1, 1);
 		Vk.barrier(cb);
 		this.blockDilate.bind(cb, Desc.ssbo(this.blockMask), Desc.ssbo(this.nearMask));
@@ -352,7 +354,7 @@ final class SurfaceMesher implements AutoCloseable {
 		if (!WaterSettings.surfaceInteriorSkip) {
 			return new int[]{0, 0};
 		}
-		int deepest = INSIDE_RADIUS + (int) Math.ceil(WaterSettings.surfaceKernel / this.subdivision);
+		int deepest = INSIDE_RADIUS + (int) Math.ceil(WaterSettings.scaledSurfaceKernel() / this.subdivision);
 		VkBuf[] from = {this.occupancy, this.depthA, this.depthB};
 		VkBuf[] to = {this.depthA, this.depthB, this.depthA};
 		for (int axis = 0; axis < 3; axis++) {

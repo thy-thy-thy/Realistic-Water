@@ -2294,7 +2294,7 @@ public final class WaterRegion implements AutoCloseable {
 		p[41].push(cb, 0, C_FLUID + src, C_FLUID + dst, C_AWAKE_LIST);
 		p[41].dispatchIndirect(cb, this.args, ARGS_FLUID_DISPATCH);
 		Vk.barrier(cb);
-		p[41].push(cb, rest ? 1 : 0, C_FLUID + src, C_FLUID + dst, C_AWAKE_LIST);
+		p[41].push(cb, rest ? 1 : 0, C_FLUID + src, C_FLUID + dst, C_AWAKE_LIST, WaterSettings.surfaceDepthCap);
 		p[41].dispatchIndirect(cb, this.args, ARGS_FLUID_DISPATCH);
 		Vk.barrier(cb);
 		p[0].dispatch(cb, 1, 1, 1);

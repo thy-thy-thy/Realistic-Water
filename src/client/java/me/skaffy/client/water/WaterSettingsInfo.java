@@ -125,6 +125,14 @@ public final class WaterSettingsInfo {
 				+ "realistic water turns into realistic water, so a vanilla stream keeps filling a realistic pool.");
 		integer("resolution", "Resolution", Cost.EXTREME, "Cells per block in each direction: 6 to 12 is 8x the cells and particles, so roughly 8x the GPU time and memory.", 1, 16,
 			"How many simulation cells fit along one block for water. Higher gives finer splashes, thinner sheets and smaller drops. Changing it rebuilds every water body.");
+		choice("particleDensity", "Particle density", Cost.EXTREME,
+			"Low runs about half the particles in the same cells; High runs 1.5x. Every pass that walks particles costs this much.",
+			List.of("Low", "Medium", "High"),
+			"How many fluid particles fill each simulation cell. Low keeps the same cells and the same look: each particle is heavier and covers "
+				+ "more space, so the surface still has no gaps while splashes and sheets get coarser. High is finer detail at several times the cost.");
+		integer("surfaceDepthCap", "Surface depth cap", Cost.HIGH, "0 simulates every layer; 2 or 3 parks deeper water as static mass.", 0, 16,
+			"Only the top few blocks of water below the surface keep moving each step. Deeper water is kept as still mass that wakes up when "
+				+ "something moving comes within one cell of it, so a deep pool or a hull costs almost nothing until you stir it. 0 keeps every layer simulated.");
 		integer("boxMargin", "Box margin", Cost.MEDIUM, "Every extra cell of margin adds a shell of cells that are solved each step.", 0, 24,
 			"Empty cells kept around the water so it has room to move into before the simulated area grows.");
 		num("windowLookahead", "Fast-water lookahead", Cost.LOW, "Only uses more GPU memory; empty room is not solved.", 0, 3, 0.05,

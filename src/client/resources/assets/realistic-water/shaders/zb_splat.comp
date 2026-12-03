@@ -26,6 +26,7 @@ void main() {
     }
     vec3 g = p.pos.xyz * float(G.fine.w);
     float R = pc.b.x;
+    float w = pc.b.y > 0.0 ? pc.b.y : 1.0;
     float invR2 = 1.0 / (R * R);
     ivec3 lo = ivec3(ceil(g - 0.5 - R));
     ivec3 hi = ivec3(floor(g - 0.5 + R));
@@ -42,7 +43,7 @@ void main() {
                     continue;
                 }
                 float t = 1.0 - s2;
-                float k = t * t * t;
+                float k = t * t * t * w;
                 int base = 4 * fineIndex(v);
                 atomicAdd(zb[base], int(k * ZB_SCALE + 0.5));
                 atomicAdd(zb[base + 1], int(round(k * d.x * ZB_SCALE)));

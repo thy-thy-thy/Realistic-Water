@@ -18,6 +18,7 @@ layout(push_constant) uniform PC { ivec4 a; ivec4 b; } pc;
 // a.x = phase: 0 marks cells holding moving particles, 1 builds the awake list and parks the resting ones.
 // a.y = source particle counter, a.z = destination particle counter, a.w = awake list counter.
 // b.x = 1 when resting is allowed for this liquid.
+// b.y = blocks of fluid above a particle before it is parked as static water; 0 keeps every layer simulated.
 
 bool resting(Particle p) {
     if (pc.b.x == 0 || G.lookA.y <= 0.0) {
@@ -29,6 +30,21 @@ bool resting(Particle p) {
     }
     float wake = max(G.lookA.w, 0.05);
     return p.vel.w >= G.lookA.y && length(p.vel.xyz) <= wake;
+}
+
+// Water with a full column of fluid above it is deep, so only the surface layers keep moving.
+bool deepStatic(ivec3 cell) {
+    int cap = int(pc.b.y);
+    if (cap <= 0) {
+        return false;
+    }
+    for (int k = 1; k <= cap; k++) {
+        ivec3 c = cell + ivec3(0, k, 0);
+        if (!inBox(c) || cellCount[cellIndex(c)] == 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void main() {
@@ -50,7 +66,7 @@ void main() {
         return;
     }
 
-    bool asleep = resting(p);
+    bool asleep = resting(p) || (pc.b.x != 0 && deepStatic(cell));
     if (asleep) {
         // A resting particle next to moving water has to join the simulation again.
         bool near = false;

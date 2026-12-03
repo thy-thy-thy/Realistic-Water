@@ -22,6 +22,8 @@ public final class WaterSettings {
 
 	public static int simulationStyle = 2;
 	public static int resolution = 6;
+	public static String particleDensity = "Medium";
+	public static int surfaceDepthCap = 0;
 	public static int boxMargin = 6;
 	public static float windowLookahead = 0.6F;
 
@@ -592,6 +594,25 @@ public final class WaterSettings {
 		} catch (IOException e) {
 			RealisticWater.LOGGER.warn("Couldn't save {}", file, e);
 		}
+	}
+
+	/** Fluid particles per cell relative to the default, from the Particle density setting. */
+	public static float particleDensityFactor() {
+		return switch (particleDensity) {
+			case "Low" -> 0.5F;
+			case "High" -> 1.5F;
+			default -> 1.0F;
+		};
+	}
+
+	/** How much heavier each particle's surface splat is, so fewer particles still fill the surface. */
+	public static float surfaceSplatWeight() {
+		return 1.0F / particleDensityFactor();
+	}
+
+	/** Splat radius scaled with particle spacing so a low density still leaves no gaps. */
+	public static float scaledSurfaceKernel() {
+		return surfaceKernel * (float) Math.cbrt(surfaceSplatWeight());
 	}
 
 	public static void reset(String name) throws ReflectiveOperationException {

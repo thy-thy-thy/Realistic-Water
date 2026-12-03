@@ -3047,8 +3047,9 @@ double x, double y, double z, float eighths) {
 		putFloats(b, o + 64, 0.0F, -WaterSettings.gravity * gravityScale * res, 0.0F, dt);
 		float flipRatio = custom != null ? 0.995F - 0.15F * (1.0F - custom.get(LiquidParam.SPLASH)) : r.ocean != null ? WaterSettings.oceanFlipRatio : lava ? WaterSettings.lavaFlipRatio : slime ? WaterSettings.slimeFlipRatio
 			: WaterSettings.flipRatio;
+		float perCell = PARTICLES_PER_CELL * WaterSettings.particleDensityFactor();
 		float flip = (float) Math.pow(flipRatio, dt * 60.0F);
-		putFloats(b, o + 80, flip, PARTICLES_PER_CELL, slime || custom != null && custom.viscous() ? WaterSettings.slimeVolumeCorrection : WaterSettings.volumeCorrection, 0.0F);
+		putFloats(b, o + 80, flip, perCell, slime || custom != null && custom.viscous() ? WaterSettings.slimeVolumeCorrection : WaterSettings.volumeCorrection, 0.0F);
 		float maxSpeed = (custom != null ? custom.get(LiquidParam.TOP_SPEED) : lava ? WaterSettings.lavaMaxSpeed : slime ? WaterSettings.slimeMaxSpeed : leaves ? WaterSettings.leafMaxSpeed : WaterSettings.maxSpeed) * res;
 		putFloats(b, o + 96, maxSpeed, h, this.simTime, 0.0F);
 		putFloats(b, o + 112, WaterSettings.wwTrappedAirRate, WaterSettings.wwWaveCrestRate, WaterSettings.wwEnergyMin, WaterSettings.wwEnergyMax);
@@ -3114,13 +3115,13 @@ double x, double y, double z, float eighths) {
 		if (sand) {
 			double phi = Math.toRadians(WaterSettings.sandFrictionAngle);
 			float alpha = (float) (Math.sqrt(2.0 / 3.0) * 2.0 * Math.sin(phi) / (3.0 - Math.sin(phi)));
-			float e = PARTICLES_PER_CELL * WaterSettings.sandStiffness * res * res;
+			float e = perCell * WaterSettings.sandStiffness * res * res;
 			float mu = e / (2.0F * (1.0F + SAND_POISSON));
 			float lambda = e * SAND_POISSON / ((1.0F + SAND_POISSON) * (1.0F - 2.0F * SAND_POISSON));
 			putFloats(b, o + 3840, r.material.shaderId(), alpha, WaterSettings.sandCohesion, 1.0F);
 			putFloats(b, o + 3856, mu, lambda, Math.max(1, WaterSettings.sandGrainsPerParticle), WaterSettings.sandGrainSize);
 			float impactViscosity = WaterSettings.sandImpactDamping * 0.25F / Math.max(dt, 1e-5F);
-			putFloats(b, o + 3872, WaterSettings.sandWallFriction, 1.0F / PARTICLES_PER_CELL, impactViscosity, WaterSettings.sandImpactRate);
+			putFloats(b, o + 3872, WaterSettings.sandWallFriction, 1.0F / perCell, impactViscosity, WaterSettings.sandImpactRate);
 		} else {
 			float filmFriction = lava ? WaterSettings.lavaFilmFriction : slime ? WaterSettings.slimeFilmFriction : WaterSettings.filmFriction;
 			float strandedTime = lava ? WaterSettings.lavaStrandedTime : slime ? WaterSettings.slimeStrandedTime : WaterSettings.strandedTime;
@@ -3458,7 +3459,7 @@ ByteBuffer b, int o, CameraRenderState camera, SkyRenderState sky, int width, in
 		putInts(b, o + 32, 0, 0, zones, this.frameCounter);
 		putInts(b, o + 48, 0, 0, 0, 0);
 		putFloats(b, o + 64, 0.0F, 0.0F, 0.0F, 0.0F);
-		putFloats(b, o + 80, 0.0F, PARTICLES_PER_CELL, 0.0F, 0.0F);
+		putFloats(b, o + 80, 0.0F, PARTICLES_PER_CELL * WaterSettings.particleDensityFactor(), 0.0F, 0.0F);
 		putFloats(b, o + 96, 0.0F, 1.0F, this.simTime, 0.0F);
 		float glint = this.writeLook(b, o, camera, levelState.skyRenderState, width, height, false, false, false, false, 1.0F, true);
 		putFloats(b, o + 432, (float) (bx - cam.x), (float) (by - cam.y), (float) (bz - cam.z), 1.0F);
