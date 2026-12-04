@@ -42,6 +42,14 @@ public final class CarpetClothSim {
 	private static final double AIR_DAMPING = 0.985;
 	private static final double WATER_DAMPING = 0.88;
 	private static final int CONSTRAINT_ITERATIONS = 6;
+	/** Side faces tried when cloth cannot rise out, so a push never aims into a neighbouring block. */
+	private static final int[][] EXIT_FACE = {{0, -1}, {0, 1}, {2, -1}, {2, 1}};
+	/** How far past a face a candidate exit must sit to count as free ground. */
+	private static final double EXIT_CLEARANCE = 1.0e-3;
+	/** One vanilla pixel: how far a buried node is lifted per probe while looking for the surface. */
+	private static final double RISE_STEP = 1.0 / 16.0;
+	/** How far above the surface a lifted node is left, so it does not touch the shape again next step. */
+	private static final double RISE_SKIN = 1.0e-3;
 	/** How strongly water flow/wave velocity drags submerged nodes (1/s). */
 	private static final double FLOW_DRAG = 3.0;
 	/** Wind acceleration per unit of wind strength (m/s^2). */
@@ -414,40 +422,42 @@ public final class CarpetClothSim {
 			int bx = (int) Math.floor(this.x[i]);
 			int by = (int) Math.floor(this.y[i]);
 			int bz = (int) Math.floor(this.z[i]);
-			double outDown = this.y[i] - by;
-			double outUp = by + 1.0 - this.y[i];
-			double outWest = this.x[i] - bx;
-			double outEast = bx + 1.0 - this.x[i];
-			double outNorth = this.z[i] - bz;
-			double outSouth = bz + 1.0 - this.z[i];
+			double x = this.x[i];
+			double y = this.y[i];
+			double z = this.z[i];
 
-			double best = outUp;
+			// Cloth resting against solid ground should rise back to the surface it sank through. Whole
+			// cell faces get that wrong for partial shapes: the shallowest face of a slab's cell points
+			// down into the block beneath it, or sideways half a cell out of the carpet, so the node
+			// stays buried and shows through the floor. Rising a pixel at a time finds the real surface.
+			double rise = this.findFreePointAbove(env, x, y, z);
+			if (!Double.isNaN(rise)) {
+				this.y[i] = rise;
+				this.prevY[i] = rise;
+				continue;
+			}
+
+			// Cloth that cannot rise out at all - buried under an overhang - takes the cheapest side
+			// face whose exit lands on free ground, so it is never moved from one solid into another.
+			double best = by + 1.0 - y;
 			int axis = 1;
 			int sign = 1;
-			if (outDown < best) {
-				best = outDown;
-				axis = 1;
-				sign = -1;
-			}
-			if (outWest < best) {
-				best = outWest;
-				axis = 0;
-				sign = -1;
-			}
-			if (outEast < best) {
-				best = outEast;
-				axis = 0;
-				sign = 1;
-			}
-			if (outNorth < best) {
-				best = outNorth;
-				axis = 2;
-				sign = -1;
-			}
-			if (outSouth < best) {
-				best = outSouth;
-				axis = 2;
-				sign = 1;
+			for (int f = 0; f < 6; f++) {
+				int a = EXIT_FACE[f][0];
+				int s = EXIT_FACE[f][1];
+				if (a == 1) {
+					continue;
+				}
+				double depth = a == 0 ? (s < 0 ? x - bx : bx + 1.0 - x) : (s < 0 ? z - bz : bz + 1.0 - z);
+				if (depth >= best) {
+					continue;
+				}
+				if (env.solidAt(x + a * s * (depth + EXIT_CLEARANCE), y + a * s * (depth + EXIT_CLEARANCE), z + a * s * (depth + EXIT_CLEARANCE))) {
+					continue;
+				}
+				best = depth;
+				axis = a;
+				sign = s;
 			}
 
 			double push = best + 1.0e-3;
@@ -466,6 +476,20 @@ public final class CarpetClothSim {
 				}
 			}
 		}
+	}
+
+	/**
+	 * The first point above {@code y} that is clear of solid shapes, or NaN when nothing within one
+	 * block is free. Steps are one vanilla pixel, so a node inside a slab lands just above its top.
+	 */
+	private static double findFreePointAbove(Env env, double x, double y, double z) {
+		double limit = y + 1.0;
+		for (double probe = y + RISE_STEP; probe <= limit; probe += RISE_STEP) {
+			if (!env.solidAt(x, probe, z)) {
+				return probe + RISE_SKIN;
+			}
+		}
+		return Double.NaN;
 	}
 
 	private void recomputeNormals() {
