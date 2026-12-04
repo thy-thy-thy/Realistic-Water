@@ -22,6 +22,7 @@ import me.skaffy.block.RealisticFireBlock;
 import me.skaffy.net.LavaSyncPayload;
 import me.skaffy.net.LeavesSyncPayload;
 import me.skaffy.net.RemoveAllWaterPayload;
+import me.skaffy.net.RemoveSimulatedEntitiesPayload;
 import me.skaffy.net.SandSyncPayload;
 import me.skaffy.net.SlimeSyncPayload;
 import me.skaffy.net.SyncMaterial;
@@ -73,6 +74,7 @@ public class RealisticWater implements ModInitializer {
 		PayloadTypeRegistry.clientboundPlay().register(me.skaffy.net.SoftBlobPayload.TYPE, me.skaffy.net.SoftBlobPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(me.skaffy.net.FallenLeavesPayload.TYPE, me.skaffy.net.FallenLeavesPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(RemoveAllWaterPayload.TYPE, RemoveAllWaterPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(RemoveSimulatedEntitiesPayload.TYPE, RemoveSimulatedEntitiesPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(FluidMixPayload.TYPE, FluidMixPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(VanillaFeedPayload.TYPE, VanillaFeedPayload.CODEC);
 		PayloadTypeRegistry.serverboundPlay().register(BoilingWaterPayload.TYPE, BoilingWaterPayload.CODEC);
@@ -247,6 +249,14 @@ public class RealisticWater implements ModInitializer {
 				context.server().execute(() -> {
 					int removed = payload.apply(player);
 					player.sendSystemMessage(Component.literal("Removed " + removed + " realistic " + SyncMaterial.label(payload.material()) + " blocks"));
+				});
+			}
+		});
+		ServerPlayNetworking.registerGlobalReceiver(RemoveSimulatedEntitiesPayload.TYPE, (payload, context) -> {
+			ServerPlayer player = context.player();
+			if (player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
+				context.server().execute(() -> {
+					payload.apply(player);
 				});
 			}
 		});

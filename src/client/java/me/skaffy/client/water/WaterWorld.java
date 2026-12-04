@@ -931,10 +931,15 @@ double x, double y, double z, float eighths) {
 	 * `/water remove all`: one command that wipes every simulated system around the player.
 	 * Blocks cleared server-side are liquids, piles, foliage, snow and realistic fire; built
 	 * structures, torches, lanterns, campfires, hot plates, wave makers and drains stay put.
+	 * Physics bodies and realistic boats are discarded server-side as well, rather than through
+	 * `/kill @e[...]`, so an area with nothing to clear produces no chat output at all.
 	 */
 	public void removeEverything(int radiusChunks) {
 		if (ClientPlayNetworking.canSend(RemoveAllWaterPayload.TYPE)) {
 			ClientPlayNetworking.send(new RemoveAllWaterPayload(radiusChunks, me.skaffy.net.SyncMaterial.ALL_SIMULATED));
+		}
+		if (ClientPlayNetworking.canSend(me.skaffy.net.RemoveSimulatedEntitiesPayload.TYPE)) {
+			ClientPlayNetworking.send(new me.skaffy.net.RemoveSimulatedEntitiesPayload(radiusChunks));
 		}
 		Minecraft mc = Minecraft.getInstance();
 		this.clear();
