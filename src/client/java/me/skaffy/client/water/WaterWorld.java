@@ -2584,7 +2584,7 @@ double x, double y, double z, float eighths) {
 			if (r.rainKicks != null) {
 				r.wake(this.frameCounter);
 			}
-			int regionSteps = r.dormant(!this.sourcesFor(r).isEmpty()) ? 0 : sand ? sandSteps : leaves ? leafSteps : gas ? steamSteps : steps;
+			int regionSteps = r.dormant() ? 0 : sand ? sandSteps : leaves ? leafSteps : gas ? steamSteps : steps;
 			r.trackCalm(frameDt, regionSteps);
 			int interval = nearMixPartner(r, active) ? MIX_INTERVAL : syncInterval();
 			if (readFill && r.material.syncs() && r.ocean == null && r.initialized() && (this.frameCounter + r.id) % interval == 0) {
@@ -3107,7 +3107,7 @@ double x, double y, double z, float eighths) {
 			putFloats(b, o + 4592, Mth.clamp(WaterSettings.lavaCrustStrength * (1.1F - 0.5F * activity) * (1.15F - 0.55F * molten), 0.0F, 2.0F),
 				Mth.clamp(WaterSettings.lavaGlowStrength * (0.55F + 0.45F * molten) * (0.7F + 0.6F * activity), 0.0F, 3.0F),
 				emberNear ? Mth.clamp(WaterSettings.emberDensity * (0.25F + 0.75F * molten), 0.0F, 3.0F) : 0.0F,
-				Mth.clamp(WaterSettings.lavaViscosity * (1.35F - 0.35F * molten), 0.0F, 5.0F));
+				0.0F);
 		}
 		Vec3 cam = camera.pos;
 		putFloats(b, o + 432, (float) (r.ox - cam.x), (float) (r.oy - cam.y), (float) (r.oz - cam.z), h);
@@ -3151,20 +3151,16 @@ double x, double y, double z, float eighths) {
 			float impactViscosity = WaterSettings.sandImpactDamping * 0.25F / Math.max(dt, 1e-5F);
 			putFloats(b, o + 3872, WaterSettings.sandWallFriction, 1.0F / perCell, impactViscosity, WaterSettings.sandImpactRate);
 		} else {
-			float filmFriction = lava ? WaterSettings.lavaFilmFriction : slime ? WaterSettings.slimeFilmFriction : WaterSettings.filmFriction;
 			float strandedTime = lava ? WaterSettings.lavaStrandedTime : slime ? WaterSettings.slimeStrandedTime : WaterSettings.strandedTime;
 			int strandedNeighbors = lava ? WaterSettings.lavaStrandedNeighbors : slime ? WaterSettings.slimeStrandedNeighbors : WaterSettings.strandedNeighbors;
 			float strandedCount = strandedThreshold(strandedNeighbors, res, slime ? 4 : 6);
-			float filmDepth = (lava ? WaterSettings.lavaFilmDepth : slime ? WaterSettings.slimeFilmDepth : WaterSettings.filmDepth) * res;
 			float adhesion = slime ? WaterSettings.slimeAdhesion : 0.0F;
 			float entityStick = slime ? Mth.clamp(WaterSettings.slimeEntityStick, 0.0F, 1.0F) : 0.0F;
 			putFloats(b, o + 3840, r.material.shaderId(), adhesion, entityStick, 1.0F);
-			putFloats(b, o + 3856, filmFriction, strandedTime, strandedCount, filmDepth);
-			if (slime) {
-				putFloats(b, o + 3872, WaterSettings.slimeRestSpeed * res, WaterSettings.slimeRestTime, WaterSettings.slimeWakeSpeed * res, 0.0F);
-			} else {
-				putFloats(b, o + 3872, 0.0F, 0.0F, 0.0F, 0.0F);
-			}
+			// matB.x and matB.w are unused for liquids: shallow water and lava flow like any other layer.
+			putFloats(b, o + 3856, 0.0F, strandedTime, strandedCount, 0.0F);
+			// Nothing parks or freezes liquid particles, so the liquid slot stays empty.
+			putFloats(b, o + 3872, 0.0F, 0.0F, 0.0F, 0.0F);
 		}
 		if (slime) {
 			boolean inside = RealisticSlimeFluid.isRealistic(level.getFluidState(BlockPos.containing(cam)));
@@ -3372,11 +3368,10 @@ ByteBuffer b, int o, CameraRenderState camera, SkyRenderState sky, int width, in
 		float scatterDensity = (sea ? WaterSettings.oceanScatterDensity : lava ? WaterSettings.lavaScatterDensity : WaterSettings.scatterDensity) * glow;
 		putFloats(b, o + 544, scatterR, scatterG, scatterB, scatterDensity);
 		putFloats(b, o + 560, WaterSettings.wwRadius, WaterSettings.foamCoverage, WaterSettings.bubbleAlpha, WaterSettings.sprayAlpha);
-		putFloats(b, o + 4576, Mth.clamp(WaterSettings.foamMaxCoverage, 0.05F, 1.0F), Math.max(WaterSettings.fluidRestTime, 0.0F),
-			Mth.clamp(WaterSettings.normalSmoothing, 0.0F, 1.0F), Math.max(WaterSettings.fluidRestSpeed, 0.01F));
+		putFloats(b, o + 4576, Mth.clamp(WaterSettings.foamMaxCoverage, 0.05F, 1.0F), 0.0F,
+			Mth.clamp(WaterSettings.normalSmoothing, 0.0F, 1.0F), 0.0F);
 		putFloats(b, o + 4592, Mth.clamp(WaterSettings.lavaCrustStrength, 0.0F, 2.0F),
-			Mth.clamp(WaterSettings.lavaGlowStrength, 0.0F, 3.0F), Mth.clamp(WaterSettings.emberDensity, 0.0F, 3.0F),
-			Mth.clamp(WaterSettings.lavaViscosity, 0.0F, 5.0F));
+			Mth.clamp(WaterSettings.lavaGlowStrength, 0.0F, 3.0F), Mth.clamp(WaterSettings.emberDensity, 0.0F, 3.0F), 0.0F);
 		int reflectionSteps = Math.max(0, WaterSettings.reflectionSteps);
 		putFloats(b, o + 4448, reflectionSteps, reflectionGrowth(reflectionSteps), (lava ? WaterSettings.lavaRealisticTexture : WaterSettings.waterStyle == 2 && !slime) ? 1.0F : 0.0F, 0.0F);
 		putFloats(b, o + 4144, camera.fogData.environmentalStart, camera.fogData.environmentalEnd, camera.fogData.renderDistanceStart,

@@ -14,7 +14,6 @@ layout(std430, binding = 3) buffer Count { int cellCount[]; };
 layout(std430, binding = 4) buffer Dens { int cellDens[]; };
 layout(std430, binding = 5) readonly buffer Counters { uint counters[]; };
 layout(std430, binding = 6) buffer Heat { int cellHeat[]; };
-layout(std430, binding = 9) readonly buffer AwakeIdx { uint awake[]; };
 layout(push_constant) uniform PC { ivec4 a; ivec4 b; } pc;
 
 #ifndef P2G_TILE
@@ -65,13 +64,11 @@ void splat(int comp, vec3 x, float value) {
 void main() {
     uint i = GID_U;
     int lid = int(gl_LocalInvocationID.x);
-    // Only the particles compact.comp left awake splat velocity; resting pools were already counted there.
-    bool live = i < counters[pc.a.y];
+    // Every particle splats its velocity into the grid; none are parked out of the step.
+    bool live = i < counters[pc.a.x];
     Particle p;
-    uint idx = 0u;
     if (live) {
-        idx = awake[i];
-        p = SRC_AT(idx);
+        p = SRC_AT(i);
         live = p.pos.w >= 0.0 && inInnerBox(p.pos.xyz);
     }
     vec3 x = live ? p.pos.xyz : vec3(0.0);

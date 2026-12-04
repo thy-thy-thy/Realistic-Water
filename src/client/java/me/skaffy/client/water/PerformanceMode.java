@@ -15,8 +15,6 @@ public final class PerformanceMode {
 		preset("maxStepsPerFrame", "4", "3", "2");
 		preset("cgIterations", null, "4", "3");
 		preset("extrapolationLayers", null, "3", "2");
-		preset("fluidRestTime", "1.0", "0.7", "0.4");
-		preset("fluidRestSpeed", null, "0.2", "0.25");
 		preset("whitewater", null, null, "false");
 		preset("wwMaxPerParticle", null, "2", "1");
 		preset("wwCellLimit", null, "8", "4");

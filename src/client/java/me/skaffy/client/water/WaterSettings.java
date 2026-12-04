@@ -23,7 +23,6 @@ public final class WaterSettings {
 	public static int simulationStyle = 2;
 	public static int resolution = 6;
 	public static String particleDensity = "Medium";
-	public static int surfaceDepthCap = 0;
 	public static int boxMargin = 6;
 	public static float windowLookahead = 0.6F;
 
@@ -62,8 +61,6 @@ public final class WaterSettings {
 	public static int wwMaxPerParticle = 4;
 	public static int wwCellLimit = 12;
 
-	public static float filmFriction = 40.0F;
-	public static float filmDepth = 0.08F;
 	public static boolean sheetFill = false;
 	public static boolean wallFill = true;
 	public static float wallFillReach = 1.0F;
@@ -84,7 +81,6 @@ public final class WaterSettings {
 
 	public static float fluidRestSpeed = 0.15F;
 	public static float fluidRestTime = 1.5F;
-	public static int fluidRestWhitewater = 32;
 
 	public static float particleRadius = 0.4F;
 	public static float thicknessScale = 1.0F;
@@ -121,7 +117,6 @@ public final class WaterSettings {
 	public static float waterClarity = 1.0F;
 	public static float lavaCrustStrength = 1.0F;
 	public static float lavaGlowStrength = 1.25F;
-	public static float lavaViscosity = 1.2F;
 	public static float emberDensity = 1.0F;
 	/** Tracks per-particle lava temperature so surfaces cool into basalt crust instead of glowing forever. */
 	public static boolean lavaThermodynamics = true;
@@ -227,10 +222,8 @@ public final class WaterSettings {
 	public static int lavaResolution = 6;
 	public static float lavaFlipRatio = 0.9993F;
 	public static float lavaMaxSpeed = 5.0F;
-	public static float lavaFilmFriction = 140.0F;
 	public static float lavaStrandedTime = 5.0F;
 	public static int lavaStrandedNeighbors = 16;
-	public static float lavaFilmDepth = 0.05F;
 	public static boolean lavaRealisticTexture = true;
 	public static float lavaRefraction = 0.04F;
 	public static float lavaAbsorbR = 2.8F;
@@ -308,11 +301,6 @@ public final class WaterSettings {
 	public static int slimeViscosityIterations = 4;
 	public static float slimeAdhesion = 18.0F;
 	public static float slimeEntityStick = 0.85F;
-	public static float slimeRestSpeed = 0.6F;
-	public static float slimeRestTime = 0.1F;
-	public static float slimeWakeSpeed = 1.5F;
-	public static float slimeFilmFriction = 220.0F;
-	public static float slimeFilmDepth = 0.15F;
 	public static float slimeStrandedTime = 8.0F;
 	public static int slimeStrandedNeighbors = 4;
 	public static float slimeOpacity = 0.85F;

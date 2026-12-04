@@ -130,9 +130,6 @@ public final class WaterSettingsInfo {
 			List.of("Low", "Medium", "High"),
 			"How many fluid particles fill each simulation cell. Low keeps the same cells and the same look: each particle is heavier and covers "
 				+ "more space, so the surface still has no gaps while splashes and sheets get coarser. High is finer detail at several times the cost.");
-		integer("surfaceDepthCap", "Surface depth cap", Cost.HIGH, "0 simulates every layer; 2 or 3 parks deeper water as static mass.", 0, 16,
-			"Only the top few blocks of water below the surface keep moving each step. Deeper water is kept as still mass that wakes up when "
-				+ "something moving comes within one cell of it, so a deep pool or a hull costs almost nothing until you stir it. 0 keeps every layer simulated.");
 		integer("boxMargin", "Box margin", Cost.MEDIUM, "Every extra cell of margin adds a shell of cells that are solved each step.", 0, 24,
 			"Empty cells kept around the water so it has room to move into before the simulated area grows.");
 		num("windowLookahead", "Fast-water lookahead", Cost.LOW, "Only uses more GPU memory; empty room is not solved.", 0, 3, 0.05,
@@ -157,25 +154,19 @@ public final class WaterSettingsInfo {
 			"Speed limit for water in blocks per second.");
 		num("gravity", "Gravity", Cost.LOW, "Stronger gravity means faster water and more substeps.", 0, 30, 0.1,
 			"Downward acceleration for water, lava and slime, in blocks per second squared. 9.81 is real-world gravity.");
-		num("filmFriction", "Film friction", Cost.NONE, LOOK, 0, 300, 1,
-			"How quickly a thin film of water on the ground stops sliding. Higher makes puddles settle faster, lower lets them spread thin.");
-		num("filmDepth", "Film depth", Cost.NONE, LOOK, 0, 1, 0.01,
-			"How shallow (in blocks) water has to be before film friction kicks in.");
 		num("strandedTime", "Stranded drop lifetime", Cost.LOW, "Longer means more stray droplets stay alive and simulated.", 0, 20, 0.1,
 			"Seconds a lone drop with few neighbours survives before it dries up.");
 		integer("strandedNeighbors", "Stranded neighbour count", Cost.LOW, "Fewer means more lone drops are kept alive.", 0, 64,
 			"A drop with fewer particles than this around it counts as stranded and starts drying up.");
-		num("fluidRestSpeed", "Rest speed", Cost.MEDIUM, "Higher lets still water go to sleep sooner, which saves its whole simulation cost.", 0, 2, 0.01,
-			"Below this speed (blocks per second) a body of water, lava or slime counts as calm.");
-		num("fluidRestTime", "Rest time", Cost.MEDIUM, "Shorter puts calm bodies to sleep sooner. 0 never sleeps, so everything is simulated every frame.", 0, 10, 0.1,
-			"Seconds a body must stay calm before it stops simulating until something disturbs it.");
+		num("fluidRestSpeed", "Calm speed", Cost.NONE, "Doesn't change the cost: every body is simulated every step.", 0, 2, 0.01,
+			"Below this speed (blocks per second) a body of water, lava or slime counts as calm, which is what lets a sponge absorb it.");
+		num("fluidRestTime", "Calm time", Cost.NONE, "Doesn't change the cost: every body is simulated every step.", 0, 10, 0.1,
+			"Seconds a body must stay calm before a sponge starts absorbing it. Calm bodies still flow and still simulate.");
 		integer("lightRefreshBlocks", "Light refresh per frame", Cost.MEDIUM, "Main-thread light lookups per frame for each body; lower is cheaper on big bodies.", 256, 65536,
 			"How many blocks of a body's light (block light, sky light, heat sources) are re-read every frame. Lower spreads a big flood's "
 				+ "light update over more frames.");
 		integer("blockSyncInterval", "Block sync interval", Cost.LOW, "Frames between turning the simulation back into blocks; higher is cheaper on huge floods.", 5, 600,
 			"How many frames pass between saving where the water is as blocks on the server (only the host does this).");
-		integer("fluidRestWhitewater", "Rest foam limit", Cost.LOW, "Lets bodies with leftover foam sleep sooner.", 0, 2000,
-			"A body only goes to sleep when it has at most this many foam and spray particles left.");
 		num("sourceFill", "Spring fill", Cost.LOW, "Fuller springs add particles faster.", 0, 1, 0.01,
 			"How full a spring block (infinite water or lava) keeps itself, from empty to a full block.");
 		toggle("bucketMakesSource", "Bucket makes spring", Cost.NONE, "Currently unused.",
@@ -347,10 +338,6 @@ public final class WaterSettingsInfo {
 			"How much lava keeps its own motion versus the smoothed grid velocity.");
 		num("lavaMaxSpeed", "Max speed", Cost.LOW, "Faster lava needs more substeps.", 0.5, 40, 0.1,
 			"Speed limit for lava in blocks per second. Low keeps it slow and heavy.");
-		num("lavaFilmFriction", "Film friction", Cost.NONE, LOOK, 0, 500, 1,
-			"How quickly thin lava stops spreading.");
-		num("lavaFilmDepth", "Film depth", Cost.NONE, LOOK, 0, 1, 0.01,
-			"How shallow lava has to be before film friction kicks in.");
 		num("lavaStrandedTime", "Stranded drop lifetime", Cost.LOW, "Longer keeps more stray blobs alive.", 0, 30, 0.1,
 			"Seconds a lone blob of lava survives.");
 		integer("lavaStrandedNeighbors", "Stranded neighbour count", Cost.LOW, "Fewer keeps more blobs alive.", 0, 64,
@@ -397,8 +384,6 @@ public final class WaterSettingsInfo {
 			"Brightness of the incandescent veins through the crust. Above 1 the glow exceeds screen brightness so bloom and pack glow pick it up like real HDR lava.");
 		num("emberDensity", "Ember density", Cost.LOW, "Floating sparks above hot lava; culled when none are near.", 0, 3, 0.05,
 			"How many glowing embers float above active hot lava. 0 turns them off.");
-		num("lavaViscosity", "Lava viscosity", Cost.NONE, "Damps lava velocity every physics step; high values ooze and pile thickly.", 0, 5, 0.1,
-			"How thick lava flows. Higher makes lava ooze slowly and pile up on the ground instead of running thin.");
 		toggle("lavaThermodynamics", "Lava cooling", Cost.LOW, "Tracks temperature per lava particle and blends it across the pool each substep.",
 			"Cool lava far from a source block, so flows crust over into dark basalt and obsidian instead of glowing forever. Lava next to magma or a lava source stays molten.");
 		num("lavaCoolingRate", "Lava cooling rate", Cost.NONE, "Extra arithmetic only on lava particles that touch air.", 0, 4, 0.05,
@@ -488,22 +473,12 @@ public final class WaterSettingsInfo {
 			"How strongly slime sticks to blocks it touches. High values let it cling to walls and ceilings and only slowly drip off.");
 		num("slimeEntityStick", "Sticks to mobs", Cost.NONE, LOOK, 0, 1, 0.01,
 			"How much slime touching a player or mob gets dragged along with it. 1 sticks completely.");
-		num("slimeRestSpeed", "Hold speed", Cost.NONE, LOOK, 0, 3, 0.05,
-			"Slime slower than this (blocks per second) starts holding its shape. This is what keeps a placed block of slime standing.");
-		num("slimeRestTime", "Hold delay", Cost.NONE, LOOK, 0, 2, 0.01,
-			"Seconds slime has to be slow before it holds its shape.");
-		num("slimeWakeSpeed", "Wobble limit", Cost.NONE, LOOK, 0, 10, 0.05,
-			"How hard slime has to be pushed (blocks per second) before it lets go and flows again.");
 		num("slimeFlipRatio", "FLIP ratio", Cost.NONE, LOOK, 0.5, 1, 0.001,
 			"How much slime keeps its own motion. Lower is more damped and sluggish.");
 		num("slimeVolumeCorrection", "Volume correction", Cost.NONE, ONE_PASS, 0, 40, 0.5,
 			"How hard squashed slime pushes back out to its normal size, so it can't be squeezed into a small ball.");
 		num("slimeMaxSpeed", "Max speed", Cost.LOW, "Faster slime needs more substeps.", 0.5, 40, 0.1,
 			"Speed limit for slime in blocks per second. This is a big part of why it moves so slowly.");
-		num("slimeFilmFriction", "Film friction", Cost.NONE, LOOK, 0, 500, 1,
-			"How quickly thin slime stops spreading on the ground.");
-		num("slimeFilmDepth", "Film depth", Cost.NONE, LOOK, 0, 1, 0.01,
-			"How shallow slime has to be before film friction kicks in.");
 		num("slimeStrandedTime", "Stranded blob lifetime", Cost.LOW, "Longer keeps more stray blobs alive.", 0, 60, 0.5,
 			"Seconds a lone blob of slime survives.");
 		integer("slimeStrandedNeighbors", "Stranded neighbour count", Cost.LOW, "Fewer keeps more blobs alive.", 0, 64,

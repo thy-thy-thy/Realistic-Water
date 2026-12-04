@@ -38,12 +38,11 @@ public final class WaterBenchmark {
 	private static final List<Variant> VARIANTS = List.of(
 		new Variant("Baseline/High", 3, Map.of()),
 		new Variant("Balanced", 2, Map.of()),
-		new Variant("FlowCraft-Fast", 1, Map.of("surfaceDepthCap", "3")),
+		new Variant("FlowCraft-Fast", 1, Map.of()),
 		new Variant("Balanced without the normal blur", 2, Map.of("normalSmoothing", "0.0")),
 		new Variant("Balanced with low particle density", 2, Map.of("particleDensity", "Low")),
 		new Variant("Balanced with short fire and foliage range", 2,
-			Map.of("fireRange", "16", "fireParticleRange", "16", "grassRadius", "16", "treeLeafRadius", "16", "kelpRadius", "16")),
-		new Variant("Balanced with a surface depth cap of 3", 2, Map.of("surfaceDepthCap", "3")));
+			Map.of("fireRange", "16", "fireParticleRange", "16", "grassRadius", "16", "treeLeafRadius", "16", "kelpRadius", "16")));
 
 	private record Result(Variant variant, double avgFps, double lowOnePercent, Map<String, Double> gpu, Map<String, Double> cpu) {
 	}
