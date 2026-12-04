@@ -115,6 +115,7 @@ public final class ClientSoft {
 		blobs.removeIf(blob -> blob.age() >= LIFE || blob.body().outside(loX, loY, loZ, hiX, hiY, hiZ) || blob.body().lowestY() < floor);
 		for (int i = 0; i < blobs.size(); i++) {
 			Blob blob = blobs.get(i);
+			bodies.gather(blob.body());
 			blob.body().step(field, bodies, TICK_DT, BlockMaterials.gravity);
 			blobs.set(i, new Blob(blob.body(), blob.age() + 1, blob.kind()));
 		}
@@ -140,45 +141,102 @@ public final class ClientSoft {
 	/**
 	 * Pushes nodes out of a body through its shallowest face. These bodies belong to this side and are
 	 * moved by the body solver, so the blob's momentum is not handed back; only the position is corrected.
+	 * A node is measured against the body grown by its own radius, and an exit that lands inside another
+	 * overlapping body is rejected so a blob squeezed between two hulls does not stay buried.
 	 */
 	private static final class SoftBodies implements SoftBody.NodeTouch {
-		private @Nullable PhysicsWorld world;
+		/** Exit directions in the order the face depths are measured: west, east, down, up, north, south. */
+		private static final int[][] EXIT_FACE = {{0, -1}, {0, 1}, {1, -1}, {1, 1}, {2, -1}, {2, 1}};
 
-		@Override
-		public void touch(int index, double px, double py, double pz, double radius, double[] out) {
+		private @Nullable PhysicsWorld world;
+		private final List<RigidBody> candidates = new ArrayList<>();
+		private final double[] faces = new double[6];
+
+		/** Only bodies overlapping the blob's bounds are kept, so a node touches a handful, not every body. */
+		void gather(SoftBody blob) {
+			this.candidates.clear();
 			PhysicsWorld world = this.world;
 			if (world == null) {
 				return;
 			}
-			int axis = -1;
-			double depth = Double.MAX_VALUE;
-			double sign = 0.0;
+			double loX = blob.minX() - 1.0;
+			double loY = blob.minY() - 1.0;
+			double loZ = blob.minZ() - 1.0;
+			double hiX = blob.maxX() + 1.0;
+			double hiY = blob.maxY() + 1.0;
+			double hiZ = blob.maxZ() + 1.0;
 			for (RigidBody body : world.bodies) {
-				if (body.kinematic || px < body.minX || px > body.maxX || py < body.minY || py > body.maxY || pz < body.minZ || pz > body.maxZ) {
-					continue;
+				if (!body.kinematic && body.maxX > loX && body.minX < hiX && body.maxY > loY && body.minY < hiY
+					&& body.maxZ > loZ && body.minZ < hiZ) {
+					this.candidates.add(body);
 				}
-				double dx = Math.min(px - body.minX, body.maxX - px);
-				double dy = Math.min(py - body.minY, body.maxY - py);
-				double dz = Math.min(pz - body.minZ, body.maxZ - pz);
-				if (dx < depth) {
-					depth = dx;
-					axis = 0;
-					sign = dx <= body.maxX - px ? -1.0 : 1.0;
+			}
+		}
+
+		@Override
+		public void touch(int index, double px, double py, double pz, double radius, double[] out) {
+			if (this.candidates.isEmpty()) {
+				return;
+			}
+			int axis = -1;
+			double depth = 0.0;
+			double sign = 0.0;
+			for (RigidBody body : this.candidates) {
+				// The body is grown by the node's radius: only the node centre being inside was checked
+				// before, so the squishy surface around a centre resting just outside still poked into it.
+				this.faces[0] = px - (body.minX - radius);
+				this.faces[1] = (body.maxX + radius) - px;
+				this.faces[2] = py - (body.minY - radius);
+				this.faces[3] = (body.maxY + radius) - py;
+				this.faces[4] = pz - (body.minZ - radius);
+				this.faces[5] = (body.maxZ + radius) - pz;
+				for (int f = 0; f < 6; f++) {
+					double d = this.faces[f];
+					if (d <= 0.0 || axis >= 0 && d >= depth - 1.0e-4) {
+						continue;
+					}
+					int a = EXIT_FACE[f][0];
+					int s = EXIT_FACE[f][1];
+					// Escaping one body must not park the node inside another that overlaps it.
+					if (this.overlapsAny(px + a * s * (d + CONTACT_SKIN), py + a * s * (d + CONTACT_SKIN),
+						pz + a * s * (d + CONTACT_SKIN), radius)) {
+						continue;
+					}
+					axis = a;
+					depth = d;
+					sign = s;
 				}
-				if (dy < depth) {
-					depth = dy;
-					axis = 1;
-					sign = dy <= body.maxY - py ? -1.0 : 1.0;
-				}
-				if (dz < depth) {
-					depth = dz;
-					axis = 2;
-					sign = dz <= body.maxZ - pz ? -1.0 : 1.0;
+			}
+			if (axis < 0) {
+				// Every way out lands in another body, so take the shallowest one and let the next step settle.
+				for (RigidBody body : this.candidates) {
+					double dx = Math.min(px - (body.minX - radius), (body.maxX + radius) - px);
+					double dy = Math.min(py - (body.minY - radius), (body.maxY + radius) - py);
+					double dz = Math.min(pz - (body.minZ - radius), (body.maxZ + radius) - pz);
+					double d = Math.min(dx, Math.min(dy, dz));
+					if (d <= 0.0 || axis >= 0 && d >= depth) {
+						continue;
+					}
+					axis = dx == d ? 0 : dy == d ? 1 : 2;
+					depth = d;
+					sign = axis == 0 ? (dx <= (body.maxX + radius) - px ? -1.0 : 1.0)
+						: axis == 1 ? (dy <= (body.maxY + radius) - py ? -1.0 : 1.0)
+						: dz <= (body.maxZ + radius) - pz ? -1.0 : 1.0;
 				}
 			}
 			if (axis >= 0) {
-				out[axis] = sign * (depth + radius + CONTACT_SKIN);
+				out[axis] = sign * (depth + CONTACT_SKIN);
 			}
+		}
+
+		private boolean overlapsAny(double x, double y, double z, double radius) {
+			for (RigidBody body : this.candidates) {
+				if (x > body.minX - radius && x < body.maxX + radius && y > body.minY - radius && y < body.maxY + radius
+					&& z > body.minZ - radius && z < body.maxZ + radius) {
+					return true;
+				}
+			}
+			return false;
 		}
 	}
 }
