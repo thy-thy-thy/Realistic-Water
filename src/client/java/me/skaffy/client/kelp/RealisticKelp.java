@@ -41,6 +41,14 @@ public final class RealisticKelp {
 	private static final Identifier KELP = Identifier.withDefaultNamespace("block/kelp");
 	private static final Identifier KELP_PLANT = Identifier.withDefaultNamespace("block/kelp_plant");
 	private static final double SWAY_RADIUS = 16.0;
+	/** Neighbour of each exit face, in the same order as the face depths: west, east, down, up, north, south. */
+	private static final int[][] FACE_OFF = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
+	/**
+	 * How many block shapes and fluid heights one kelp scan may remember. Blocks stay in these caches
+	 * until they change, which is what keeps a sway of hundreds of strands from resolving the same
+	 * collision shapes every step; the cap bounds memory when a player walks through a dense forest.
+	 */
+	private static final int CACHE_MAX = 4096;
 
 	private static volatile LongSet hidden = new LongOpenHashSet();
 
@@ -75,6 +83,9 @@ public final class RealisticKelp {
 	public void onChunkLoad(ClientLevel lvl, LevelChunk chunk) {
 		long key = chunk.getPos().pack();
 		if (lvl == this.level && this.active.contains(key)) {
+			// A reloaded chunk may hold different blocks than the shapes remembered for it.
+			this.shapeCache.clear();
+			this.mediumCache.clear();
 			this.dropChunk(key);
 			this.scanChunk(key);
 		}
@@ -102,8 +113,6 @@ public final class RealisticKelp {
 		Vec3 cam = mc.gameRenderer.gameRenderState().levelRenderState.cameraRenderState.pos;
 		this.updateActive(mc, cam);
 		this.rebuildDirty();
-		this.mediumCache.clear();
-		this.shapeCache.clear();
 
 		LocalPlayer player = mc.player;
 		if (this.sim.grabbed != null) {
@@ -240,7 +249,15 @@ public final class RealisticKelp {
 	}
 
 	public void onBlockChanged(ClientLevel lvl, BlockPos pos, BlockState oldState, BlockState newState) {
-		if (lvl != this.level || this.active.isEmpty() || isKelp(oldState) == isKelp(newState) && !isKelp(newState)) {
+		if (lvl != this.level) {
+			return;
+		}
+		// Only the block that changed leaves the caches; clearing both every tick made every strand
+		// resolve the shapes and fluid heights around it again, which was the bulk of the kelp tick.
+		long key = BlockPos.asLong(pos.getX(), pos.getY(), pos.getZ());
+		this.shapeCache.remove(key);
+		this.mediumCache.remove(key);
+		if (this.active.isEmpty() || isKelp(oldState) == isKelp(newState) && !isKelp(newState)) {
 			return;
 		}
 		if (this.active.contains(ChunkPos.pack(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ())))) {
@@ -285,6 +302,11 @@ public final class RealisticKelp {
 		hidden = new LongOpenHashSet(next);
 		for (long key : changed) {
 			markChunkDirty(mc, key);
+		}
+		if (!changed.isEmpty()) {
+			// Chunks entered or left the sway area, so shapes remembered for them may be gone or new.
+			this.shapeCache.clear();
+			this.mediumCache.clear();
 		}
 	}
 
@@ -423,6 +445,8 @@ public final class RealisticKelp {
 
 	private final KelpSim.Env env = new KelpSim.Env() {
 		private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		/** The six exit depths of one contact, refilled in place so a contact allocates nothing. */
+		private final double[] faces = new double[6];
 
 		@Override
 		public boolean water(double x, double y, double z) {
@@ -434,6 +458,9 @@ public final class RealisticKelp {
 			if (height == -1) {
 				FluidState fluid = RealisticKelp.this.level.getFluidState(this.pos.set(bx, by, bz));
 				height = fluid.is(FluidTags.WATER) ? Math.round(fluid.getHeight(RealisticKelp.this.level, this.pos) * 1000.0F) : 0;
+				if (RealisticKelp.this.mediumCache.size() >= CACHE_MAX) {
+					RealisticKelp.this.mediumCache.clear();
+				}
 				RealisticKelp.this.mediumCache.put(key, height);
 			}
 			return height > 0 && y - by <= height / 1000.0;
@@ -458,11 +485,15 @@ public final class RealisticKelp {
 				if (p[0] <= x0 || p[0] >= x1 || p[1] <= y0 || p[1] >= y1 || p[2] <= z0 || p[2] >= z1) {
 					continue;
 				}
-				double[] d = {p[0] - x0, x1 - p[0], p[1] - y0, y1 - p[1], p[2] - z0, z1 - p[2]};
-				int[][] off = {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
+				this.faces[0] = p[0] - x0;
+				this.faces[1] = x1 - p[0];
+				this.faces[2] = p[1] - y0;
+				this.faces[3] = y1 - p[1];
+				this.faces[4] = p[2] - z0;
+				this.faces[5] = z1 - p[2];
 				int bestFace = -1;
 				for (int f = 0; f < 6; f++) {
-					if ((bestFace < 0 || d[f] < d[bestFace]) && !this.full(bx + off[f][0], by + off[f][1], bz + off[f][2])) {
+					if ((bestFace < 0 || this.faces[f] < this.faces[bestFace]) && !this.full(bx + FACE_OFF[f][0], by + FACE_OFF[f][1], bz + FACE_OFF[f][2])) {
 						bestFace = f;
 					}
 				}
@@ -470,7 +501,7 @@ public final class RealisticKelp {
 					bestFace = 3;
 				}
 				int axis = bestFace >> 1;
-				p[axis] += (bestFace & 1) == 0 ? -d[bestFace] : d[bestFace];
+				p[axis] += (bestFace & 1) == 0 ? -this.faces[bestFace] : this.faces[bestFace];
 				return true;
 			}
 			return false;
@@ -488,6 +519,9 @@ public final class RealisticKelp {
 				BlockState state = RealisticKelp.this.level.getBlockState(this.pos.set(x, y, z));
 				VoxelShape shape = state.getCollisionShape(RealisticKelp.this.level, this.pos);
 				boxes = shape.isEmpty() ? List.of() : shape.toAabbs();
+				if (RealisticKelp.this.shapeCache.size() >= CACHE_MAX) {
+					RealisticKelp.this.shapeCache.clear();
+				}
 				RealisticKelp.this.shapeCache.put(key, boxes);
 			}
 			return boxes;
@@ -515,29 +549,36 @@ public final class RealisticKelp {
 	}
 
 	private static final float HALF_WIDTH = 0.7F;
+	/** Interpolated node positions (xyz per node) and the two ribbon sides, kept between frames. */
+	private float[] renderPos = new float[0];
+	private float[] renderSideA = new float[0];
+	private float[] renderSideB = new float[0];
 
 	private void emit(PoseStack.Pose p, VertexConsumer buf, KelpStrand s, Vec3 cam, float partial, TextureAtlasSprite top, TextureAtlasSprite plant,
 		Long2IntOpenHashMap light) {
 		int n = s.count;
-		float[] px = new float[n];
-		float[] py = new float[n];
-		float[] pz = new float[n];
+		if (this.renderPos.length < n * 3) {
+			this.renderPos = new float[n * 3];
+			this.renderSideA = new float[n * 3];
+			this.renderSideB = new float[n * 3];
+		}
+		float[] px = this.renderPos;
+		float[] sa = this.renderSideA;
+		float[] sb = this.renderSideB;
 		for (int i = 0; i < n; i++) {
-			px[i] = (float) (s.rootX - cam.x) + s.rx[i] + (s.x[i] - s.rx[i]) * partial;
-			py[i] = (float) (s.rootY - cam.y) + s.ry[i] + (s.y[i] - s.ry[i]) * partial;
-			pz[i] = (float) (s.rootZ - cam.z) + s.rz[i] + (s.z[i] - s.rz[i]) * partial;
+			px[i * 3] = (float) (s.rootX - cam.x) + s.rx[i] + (s.x[i] - s.rx[i]) * partial;
+			px[i * 3 + 1] = (float) (s.rootY - cam.y) + s.ry[i] + (s.y[i] - s.ry[i]) * partial;
+			px[i * 3 + 2] = (float) (s.rootZ - cam.z) + s.rz[i] + (s.z[i] - s.rz[i]) * partial;
 		}
 		float ax = 0.70710677F;
 		float ay = 0.0F;
 		float az = 0.70710677F;
-		float[] sa = new float[n * 3];
-		float[] sb = new float[n * 3];
 		for (int i = 0; i < n; i++) {
 			int i0 = Math.max(i - 1, 0);
 			int i1 = Math.min(i + 1, n - 1);
-			float tx = px[i1] - px[i0];
-			float ty = py[i1] - py[i0];
-			float tz = pz[i1] - pz[i0];
+			float tx = px[i1 * 3] - px[i0 * 3];
+			float ty = px[i1 * 3 + 1] - px[i0 * 3 + 1];
+			float tz = px[i1 * 3 + 2] - px[i0 * 3 + 2];
 			float tl = (float) Math.sqrt(tx * tx + ty * ty + tz * tz);
 			if (tl < 1.0e-5F) {
 				tx = 0.0F;
@@ -578,15 +619,20 @@ public final class RealisticKelp {
 			float v1 = sprite.getV(1.0F - f1);
 			int l0 = this.smoothLight(light, s.rootX + s.x[i], s.rootY + s.y[i], s.rootZ + s.z[i]);
 			int l1 = this.smoothLight(light, s.rootX + s.x[i + 1], s.rootY + s.y[i + 1], s.rootZ + s.z[i + 1]);
-			for (float[] side : new float[][]{sa, sb}) {
-				int a = i * 3;
-				int b = (i + 1) * 3;
-				vertex(buf, p, px[i] - side[a], py[i] - side[a + 1], pz[i] - side[a + 2], sprite.getU(0.0F), v0, l0);
-				vertex(buf, p, px[i] + side[a], py[i] + side[a + 1], pz[i] + side[a + 2], sprite.getU(1.0F), v0, l0);
-				vertex(buf, p, px[i + 1] + side[b], py[i + 1] + side[b + 1], pz[i + 1] + side[b + 2], sprite.getU(1.0F), v1, l1);
-				vertex(buf, p, px[i + 1] - side[b], py[i + 1] - side[b + 1], pz[i + 1] - side[b + 2], sprite.getU(0.0F), v1, l1);
-			}
+			this.emitRibbon(buf, p, px, sa, i, sprite, v0, v1, l0, l1);
+			this.emitRibbon(buf, p, px, sb, i, sprite, v0, v1, l0, l1);
 		}
+	}
+
+	/** One side of a segment's ribbon, so both sides share the same four vertices without an array per segment. */
+	private static void emitRibbon(VertexConsumer buf, PoseStack.Pose p, float[] pos, float[] side, int i, TextureAtlasSprite sprite, float v0,
+		float v1, int l0, int l1) {
+		int a = i * 3;
+		int b = (i + 1) * 3;
+		vertex(buf, p, pos[a] - side[a], pos[a + 1] - side[a + 1], pos[a + 2] - side[a + 2], sprite.getU(0.0F), v0, l0);
+		vertex(buf, p, pos[a] + side[a], pos[a + 1] + side[a + 1], pos[a + 2] + side[a + 2], sprite.getU(1.0F), v0, l0);
+		vertex(buf, p, pos[b] + side[b], pos[b + 1] + side[b + 1], pos[b + 2] + side[b + 2], sprite.getU(1.0F), v1, l1);
+		vertex(buf, p, pos[b] - side[b], pos[b + 1] - side[b + 1], pos[b + 2] - side[b + 2], sprite.getU(0.0F), v1, l1);
 	}
 
 	private static void vertex(VertexConsumer buf, PoseStack.Pose p, float x, float y, float z, float u, float v, int light) {
