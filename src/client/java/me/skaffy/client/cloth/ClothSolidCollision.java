@@ -38,12 +38,12 @@ public final class ClothSolidCollision {
 	public interface Boxes {
 		int count();
 
-		double minX(int index);
-		double minY(int index);
-		double minZ(int index);
-		double maxX(int index);
-		double maxY(int index);
-		double maxZ(int index);
+		/**
+		 * The boxes packed as six doubles each: minX, minY, minZ, maxX, maxY, maxZ. A step probes every
+		 * vertex and edge of the grid against the same boxes, so the probe reads this array instead of
+		 * calling six accessors per box; the array may be longer than {@code count() * 6}.
+		 */
+		double[] packed();
 	}
 
 	/** The direction a probe has to travel to leave the solid boxes it overlaps. */
@@ -62,14 +62,16 @@ public final class ClothSolidCollision {
 	 */
 	public static void pushVertices(float[] x, float[] y, float[] z, float[] px, float[] py, float[] pz,
 		boolean[] immovable, Boxes boxes, float pad, Contact scratch) {
-		if (boxes.count() == 0) {
+		int count = boxes.count();
+		if (count == 0) {
 			return;
 		}
+		double[] solids = boxes.packed();
 		for (int i = 0; i < x.length; i++) {
 			if (immovable[i]) {
 				continue;
 			}
-			float push = escape(x[i], y[i], z[i], boxes, pad, scratch);
+			float push = escape(x[i], y[i], z[i], solids, count, pad, scratch);
 			if (push <= 0.0F) {
 				continue;
 			}
@@ -83,12 +85,14 @@ public final class ClothSolidCollision {
 	 */
 	public static void pushSegment(int a, int b, float[] x, float[] y, float[] z, float[] px, float[] py, float[] pz,
 		boolean[] immovable, Boxes boxes, float pad, Contact scratch) {
-		if (boxes.count() == 0 || (immovable[a] && immovable[b])) {
+		int count = boxes.count();
+		if (count == 0 || (immovable[a] && immovable[b])) {
 			return;
 		}
+		double[] solids = boxes.packed();
 		for (float t : EDGE_SAMPLES) {
 			float push = escape(x[a] + (x[b] - x[a]) * t, y[a] + (y[b] - y[a]) * t, z[a] + (z[b] - z[a]) * t,
-				boxes, pad, scratch);
+				solids, count, pad, scratch);
 			if (push <= 0.0F) {
 				continue;
 			}
@@ -109,14 +113,16 @@ public final class ClothSolidCollision {
 	/** Probes the middle of a quad and shares the push-out between its four vertices. */
 	public static void pushQuad(int a, int b, int c, int d, float[] x, float[] y, float[] z, float[] px, float[] py,
 		float[] pz, boolean[] immovable, Boxes boxes, float pad, Contact scratch) {
-		if (boxes.count() == 0) {
+		int count = boxes.count();
+		if (count == 0) {
 			return;
 		}
+		double[] solids = boxes.packed();
 		float push = escape(
 			(x[a] + x[b] + x[c] + x[d]) * 0.25F,
 			(y[a] + y[b] + y[c] + y[d]) * 0.25F,
 			(z[a] + z[b] + z[c] + z[d]) * 0.25F,
-			boxes, pad, scratch);
+			solids, count, pad, scratch);
 		if (push <= 0.0F) {
 			return;
 		}
@@ -144,22 +150,22 @@ public final class ClothSolidCollision {
 	 * Distance and outward direction needed to move a padded point clear of the solid boxes it overlaps,
 	 * written to {@code contact}. Returns 0 when the point is already free.
 	 */
-	private static float escape(double cx, double cy, double cz, Boxes boxes, float pad, Contact contact) {
+	private static float escape(double cx, double cy, double cz, double[] solids, int count, float pad, Contact contact) {
 		contact.nx = 0.0;
 		contact.ny = 0.0;
 		contact.nz = 0.0;
 
 		float cheapest = 0.0F;
 		double cheapestX = 0.0, cheapestY = 0.0, cheapestZ = 0.0;
-		boolean overlapping = false;
+		int hitCount = 0;
 
-		for (int i = 0; i < boxes.count(); i++) {
-			if (!overlaps(cx, cy, cz, boxes, pad, i)) {
+		for (int i = 0, o = 0; i < count; i++, o += 6) {
+			if (!overlaps(cx, cy, cz, solids, o, pad)) {
 				continue;
 			}
-			overlapping = true;
-			int face = shallowestFace(cx, cy, cz, boxes, pad, i);
-			float dist = faceDistance(cx, cy, cz, boxes, pad, i, face);
+			hitCount++;
+			int face = shallowestFace(cx, cy, cz, solids, o, pad);
+			float dist = faceDistance(cx, cy, cz, solids, o, pad, face);
 			if (cheapest <= 0.0F || dist < cheapest) {
 				cheapest = dist;
 				cheapestX = faceX(face);
@@ -168,7 +174,7 @@ public final class ClothSolidCollision {
 			}
 		}
 
-		if (!overlapping) {
+		if (hitCount == 0) {
 			return 0.0F;
 		}
 
@@ -176,7 +182,7 @@ public final class ClothSolidCollision {
 		contact.nx = cheapestX;
 		contact.ny = cheapestY;
 		contact.nz = cheapestZ;
-		if (clears(cx + cheapestX * push, cy + cheapestY * push, cz + cheapestZ * push, boxes, pad)) {
+		if (clears(cx + cheapestX * push, cy + cheapestY * push, cz + cheapestZ * push, solids, count, pad)) {
 			return push;
 		}
 
@@ -184,19 +190,19 @@ public final class ClothSolidCollision {
 		// so look for any face that escapes and take the cheapest of those.
 		float best = 0.0F;
 		double bestX = cheapestX, bestY = cheapestY, bestZ = cheapestZ;
-		for (int i = 0; i < boxes.count(); i++) {
-			if (!overlaps(cx, cy, cz, boxes, pad, i)) {
+		for (int i = 0, o = 0; i < count; i++, o += 6) {
+			if (!overlaps(cx, cy, cz, solids, o, pad)) {
 				continue;
 			}
 			for (int face = 0; face < 6; face++) {
-				float dist = faceDistance(cx, cy, cz, boxes, pad, i, face) + CLEARANCE;
+				float dist = faceDistance(cx, cy, cz, solids, o, pad, face) + CLEARANCE;
 				if (best > 0.0F && dist >= best) {
 					continue;
 				}
 				double nx = faceX(face);
 				double ny = faceY(face);
 				double nz = faceZ(face);
-				if (clears(cx + nx * dist, cy + ny * dist, cz + nz * dist, boxes, pad)) {
+				if (clears(cx + nx * dist, cy + ny * dist, cz + nz * dist, solids, count, pad)) {
 					best = dist;
 					bestX = nx;
 					bestY = ny;
@@ -211,29 +217,29 @@ public final class ClothSolidCollision {
 		return best > 0.0F ? best : push;
 	}
 
-	/** True when the padded point is inside box {@code index}. */
-	private static boolean overlaps(double cx, double cy, double cz, Boxes boxes, float pad, int index) {
-		return cx >= boxes.minX(index) - pad && cx <= boxes.maxX(index) + pad
-			&& cy >= boxes.minY(index) - pad && cy <= boxes.maxY(index) + pad
-			&& cz >= boxes.minZ(index) - pad && cz <= boxes.maxZ(index) + pad;
+	/** True when the padded point is inside the box at {@code offset}. */
+	private static boolean overlaps(double cx, double cy, double cz, double[] solids, int offset, float pad) {
+		return cx >= solids[offset] - pad && cx <= solids[offset + 3] + pad
+			&& cy >= solids[offset + 1] - pad && cy <= solids[offset + 4] + pad
+			&& cz >= solids[offset + 2] - pad && cz <= solids[offset + 5] + pad;
 	}
 
 	/** True when the padded point is outside every solid box. */
-	private static boolean clears(double cx, double cy, double cz, Boxes boxes, float pad) {
-		for (int i = 0; i < boxes.count(); i++) {
-			if (overlaps(cx, cy, cz, boxes, pad, i)) {
+	private static boolean clears(double cx, double cy, double cz, double[] solids, int count, float pad) {
+		for (int i = 0, o = 0; i < count; i++, o += 6) {
+			if (overlaps(cx, cy, cz, solids, o, pad)) {
 				return false;
 			}
 		}
 		return true;
 	}
 
-	/** Index of the face of box {@code index} nearest to the point: 0 = -x, 1 = +x, 2 = -y, 3 = +y, 4 = -z, 5 = +z. */
-	private static int shallowestFace(double cx, double cy, double cz, Boxes boxes, float pad, int index) {
-		float best = faceDistance(cx, cy, cz, boxes, pad, index, 0);
+	/** Index of the face of the box at {@code offset} nearest to the point: 0 = -x, 1 = +x, 2 = -y, 3 = +y, 4 = -z, 5 = +z. */
+	private static int shallowestFace(double cx, double cy, double cz, double[] solids, int offset, float pad) {
+		float best = faceDistance(cx, cy, cz, solids, offset, pad, 0);
 		int face = 0;
 		for (int f = 1; f < 6; f++) {
-			float dist = faceDistance(cx, cy, cz, boxes, pad, index, f);
+			float dist = faceDistance(cx, cy, cz, solids, offset, pad, f);
 			if (dist < best) {
 				best = dist;
 				face = f;
@@ -242,15 +248,18 @@ public final class ClothSolidCollision {
 		return face;
 	}
 
-	/** Distance from the padded point to face {@code face} of box {@code index}, i.e. how far it must travel to leave. */
-	private static float faceDistance(double cx, double cy, double cz, Boxes boxes, float pad, int index, int face) {
+	/**
+	 * Distance from the padded point to face {@code face} of the box at {@code offset}, i.e. how far it
+	 * must travel to leave that face.
+	 */
+	private static float faceDistance(double cx, double cy, double cz, double[] solids, int offset, float pad, int face) {
 		return switch (face) {
-			case 0 -> (float) (cx - (boxes.minX(index) - pad));
-			case 1 -> (float) ((boxes.maxX(index) + pad) - cx);
-			case 2 -> (float) (cy - (boxes.minY(index) - pad));
-			case 3 -> (float) ((boxes.maxY(index) + pad) - cy);
-			case 4 -> (float) (cz - (boxes.minZ(index) - pad));
-			default -> (float) ((boxes.maxZ(index) + pad) - cz);
+			case 0 -> (float) (cx - (solids[offset] - pad));
+			case 1 -> (float) ((solids[offset + 3] + pad) - cx);
+			case 2 -> (float) (cy - (solids[offset + 1] - pad));
+			case 3 -> (float) ((solids[offset + 4] + pad) - cy);
+			case 4 -> (float) (cz - (solids[offset + 2] - pad));
+			default -> (float) ((solids[offset + 5] + pad) - cz);
 		};
 	}
 

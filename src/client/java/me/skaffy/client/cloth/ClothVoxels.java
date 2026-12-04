@@ -78,32 +78,7 @@ public final class ClothVoxels implements ClothSolidCollision.Boxes {
 	}
 
 	@Override
-	public double minX(int index) {
-		return this.boxes[index * 6];
-	}
-
-	@Override
-	public double minY(int index) {
-		return this.boxes[index * 6 + 1];
-	}
-
-	@Override
-	public double minZ(int index) {
-		return this.boxes[index * 6 + 2];
-	}
-
-	@Override
-	public double maxX(int index) {
-		return this.boxes[index * 6 + 3];
-	}
-
-	@Override
-	public double maxY(int index) {
-		return this.boxes[index * 6 + 4];
-	}
-
-	@Override
-	public double maxZ(int index) {
-		return this.boxes[index * 6 + 5];
+	public double[] packed() {
+		return this.boxes;
 	}
 }
