@@ -12,18 +12,24 @@ public final class ClothGrid {
 	public final int rows;
 	public final float width;
 	public final float height;
+	/** Whether this cloth is pushed out of solid blocks. Banners are; capes only keep the pole/body plane. */
+	private final boolean collideSolidBlocks;
 
 	private final float[] x, y, z;
 	private final float[] px, py, pz;
 	private final float[] nx, ny, nz;
 	private final boolean[] pinned;
+	private final ClothVoxels voxels = new ClothVoxels();
+	/** Reused by every collision probe in a step, which runs several hundred times per banner. */
+	private final ClothSolidCollision.Contact contact = new ClothSolidCollision.Contact();
 	private boolean initialized;
 
-	public ClothGrid(int cols, int rows, float width, float height) {
+	public ClothGrid(int cols, int rows, float width, float height, boolean collideSolidBlocks) {
 		this.cols = cols;
 		this.rows = rows;
 		this.width = width;
 		this.height = height;
+		this.collideSolidBlocks = collideSolidBlocks;
 		int n = cols * rows;
 		this.x = new float[n];
 		this.y = new float[n];
@@ -132,6 +138,10 @@ public final class ClothGrid {
 			this.z[i] += vz * damping + az;
 		}
 
+		if (this.collideSolidBlocks) {
+			this.collectSolidBoxes(level);
+		}
+
 		// Jakobsen distance constraints (5 iterations for crisp cloth stiffness)
 		float restX = this.width / (this.cols - 1);
 		float restY = this.height / (this.rows - 1);
@@ -171,9 +181,66 @@ public final class ClothGrid {
 					}
 				}
 			}
+
+			// Solid walls are resolved after the constraints every iteration, so the solver cannot pull a
+			// vertex back into a block it just pushed out of.
+			if (this.collideSolidBlocks) {
+				ClothSolidCollision.pushVertices(this.x, this.y, this.z, this.px, this.py, this.pz,
+					this.pinned, this.voxels, ClothSolidCollision.THICKNESS_PADDING, this.contact);
+			}
+		}
+
+		if (this.collideSolidBlocks) {
+			// The mesh interpolates between vertices, so clipping also has to be resolved along the
+			// edges and inside each quad before the last vertex pass settles them.
+			this.resolveSegmentClipping();
+			ClothSolidCollision.pushVertices(this.x, this.y, this.z, this.px, this.py, this.pz,
+				this.pinned, this.voxels, ClothSolidCollision.THICKNESS_PADDING, this.contact);
 		}
 
 		this.recomputeNormals();
+	}
+
+	/** Gathers the solid collision boxes around the cloth, padded by the fabric thickness. */
+	private void collectSolidBoxes(ClientLevel level) {
+		double minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, minZ = Double.MAX_VALUE;
+		double maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE, maxZ = -Double.MAX_VALUE;
+		for (int i = 0; i < this.x.length; i++) {
+			minX = Math.min(minX, this.x[i]);
+			minY = Math.min(minY, this.y[i]);
+			minZ = Math.min(minZ, this.z[i]);
+			maxX = Math.max(maxX, this.x[i]);
+			maxY = Math.max(maxY, this.y[i]);
+			maxZ = Math.max(maxZ, this.z[i]);
+		}
+
+		// Generous padding: the constraints move vertices after this collection, and a vertex pushed out of
+		// one block needs the neighbouring block's box to know where it may not go.
+		double expand = ClothSolidCollision.THICKNESS_PADDING + 0.35;
+		this.voxels.collect(level, minX - expand, minY - expand, minZ - expand, maxX + expand, maxY + expand, maxZ + expand);
+	}
+
+	/** Pushes the fabric clear of solid blocks along every edge and quad, not just at the vertices. */
+	private void resolveSegmentClipping() {
+		for (int r = 0; r < this.rows; r++) {
+			for (int c = 0; c < this.cols - 1; c++) {
+				ClothSolidCollision.pushSegment(idx(c, r), idx(c + 1, r), this.x, this.y, this.z,
+					this.px, this.py, this.pz, this.pinned, this.voxels, ClothSolidCollision.THICKNESS_PADDING, this.contact);
+			}
+		}
+		for (int r = 0; r < this.rows - 1; r++) {
+			for (int c = 0; c < this.cols; c++) {
+				ClothSolidCollision.pushSegment(idx(c, r), idx(c, r + 1), this.x, this.y, this.z,
+					this.px, this.py, this.pz, this.pinned, this.voxels, ClothSolidCollision.THICKNESS_PADDING, this.contact);
+			}
+		}
+		for (int r = 0; r < this.rows - 1; r++) {
+			for (int c = 0; c < this.cols - 1; c++) {
+				ClothSolidCollision.pushQuad(idx(c, r), idx(c + 1, r), idx(c + 1, r + 1), idx(c, r + 1),
+					this.x, this.y, this.z, this.px, this.py, this.pz, this.pinned, this.voxels,
+					ClothSolidCollision.THICKNESS_PADDING, this.contact);
+			}
+		}
 	}
 
 	private void satisfy(int a, int b, float rest) {

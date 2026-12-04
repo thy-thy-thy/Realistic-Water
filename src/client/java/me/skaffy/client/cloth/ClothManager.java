@@ -30,7 +30,7 @@ public final class ClothManager {
 	 * The banner's 2 px pole/crossbar sits about 0.021 blocks behind the flag plane, so cloth may not swing
 	 * further back than that or it visibly clips through the pole.
 	 */
-	private static final float BANNER_MIN_OUTWARD = -0.018F;
+	private static final float BANNER_MIN_OUTWARD = -0.012F;
 	/** Capes may swing a little way into the player's back before being pushed out again. */
 	private static final float CAPE_MIN_OUTWARD = -0.04F;
 
@@ -40,7 +40,8 @@ public final class ClothManager {
 		Entry entry = BANNERS.get(key);
 		if (entry == null) {
 			// Vanilla banner flag: 20 px wide, 40 px tall at the banner model's 2/3 scale => 0.833 x 1.667 blocks.
-			entry = new Entry(new ClothGrid(5, 9, 0.8333F, 1.6667F), now - 1L);
+			// Banners collide with solid blocks: a flag hanging beside or into a wall must not clip through it.
+			entry = new Entry(new ClothGrid(5, 9, 0.8333F, 1.6667F, true), now - 1L);
 			BANNERS.put(key, entry);
 		}
 		if (entry.lastTick != now) {
@@ -54,7 +55,9 @@ public final class ClothManager {
 		long now = level.getGameTime();
 		Entry entry = CAPES.get(uuid);
 		if (entry == null) {
-			entry = new Entry(new ClothGrid(5, 9, 0.625F, 1.0F), now - 1L);
+			// A cape rides on the player, so it keeps only the body plane: solid blocks below the shoulders
+			// would lift the hem off the ground the wearer is standing on.
+			entry = new Entry(new ClothGrid(5, 9, 0.625F, 1.0F, false), now - 1L);
 			CAPES.put(uuid, entry);
 		}
 		if (entry.lastTick != now) {
