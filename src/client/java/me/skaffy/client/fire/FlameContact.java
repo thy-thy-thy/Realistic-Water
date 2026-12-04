@@ -38,6 +38,12 @@ public final class FlameContact {
 		return VOLUMES.size();
 	}
 
+	/** Forgets every flame box, so flames that were just removed cannot ignite blocks or wake the simulation again. */
+	public static void clear() {
+		VOLUMES.clear();
+		volumesLevel = null;
+	}
+
 	static void add(ClientLevel level, double x, double y, double z, double halfX, double halfZ, double height, float vx, float vy, float vz) {
 		if (!WaterSettings.fireFlameHitbox && !WaterSettings.fireFlameIgnites) {
 			return;

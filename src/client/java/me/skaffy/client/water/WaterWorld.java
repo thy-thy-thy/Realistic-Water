@@ -942,6 +942,7 @@ double x, double y, double z, float eighths) {
 		this.builtLiquidVersion = -1;
 		me.skaffy.client.fire.FireWorld.get().clear();
 		me.skaffy.client.fire.FireHeatClient.clear();
+		me.skaffy.client.fire.FlameContact.clear();
 		me.skaffy.client.heat.HotBlocks.clear();
 		me.skaffy.client.jelly.JellyWorld.clear();
 		me.skaffy.client.soft.ClientSoft.clear();
