@@ -19,10 +19,23 @@ final class KelpSim {
 	static final int SUBSTEPS = 4;
 	static final int ITERATIONS = 6;
 	static final float RADIUS = 0.2F;
+	/** Half the width of the ribbon kelp is drawn as. */
+	private static final float RIBBON_HALF = 0.7F;
+	/**
+	 * Radius collided against world geometry and entities. Kelp is drawn as a ribbon half a block wide
+	 * on either side of its centreline, so colliding the centreline with {@link #RADIUS} leaves the ribbon
+	 * poking through walls and hulls; this radius keeps the whole ribbon clear. Strands still collide with
+	 * each other at {@link #RADIUS}, otherwise they would visibly pile apart.
+	 */
+	private static final float WORLD_RADIUS = RIBBON_HALF + 0.02F;
 	private static final float CELL = 0.8F;
 	private static final float GRAB_STEP = 0.1F;
 	private static final float REACH2 = (KelpStrand.SEGMENT * 1.1F + 2.0F * RADIUS) * (KelpStrand.SEGMENT * 1.1F + 2.0F * RADIUS);
 	private static final float TICK = 0.05F;
+	/** How much speed along a surface survives a contact; the speed aimed into it is dropped. */
+	private static final float SLIDE_RETAINED = 0.85F;
+	/** How far clear of a shape a pushed point must land to count as free, so a push never parks inside the next block. */
+	private static final float CLEARANCE = 0.02F;
 
 	KelpStrand grabbed;
 	int grabbedNode;
@@ -31,6 +44,8 @@ final class KelpSim {
 	double grabZ;
 
 	private final double[] p = new double[3];
+	/** The six exit depths of one node against one body, refilled in place so a contact allocates nothing. */
+	private final double[] faces = new double[6];
 	private int[] head = new int[0];
 	private int[] next = new int[0];
 	private int[] nodeStrand = new int[0];
@@ -62,7 +77,7 @@ final class KelpSim {
 				}
 			}
 			for (KelpStrand s : awake) {
-				this.collideBodies(s, bodies, dt);
+				this.collideBodies(s, bodies, dt, env);
 				this.collideWorld(s, env);
 			}
 		}
@@ -182,22 +197,52 @@ final class KelpSim {
 			if (this.invMass(s, i) == 0.0F) {
 				continue;
 			}
-			this.p[0] = s.rootX + s.x[i];
-			this.p[1] = s.rootY + s.y[i];
-			this.p[2] = s.rootZ + s.z[i];
-			if (env.collide(this.p, RADIUS)) {
-				s.x[i] = (float) (this.p[0] - s.rootX);
-				s.y[i] = (float) (this.p[1] - s.rootY);
-				s.z[i] = (float) (this.p[2] - s.rootZ);
-				s.px[i] += (s.x[i] - s.px[i]) * 0.5F;
-				s.py[i] += (s.y[i] - s.py[i]) * 0.5F;
-				s.pz[i] += (s.z[i] - s.pz[i]) * 0.5F;
+			double ax = s.rootX + s.x[i];
+			double ay = s.rootY + s.y[i];
+			double az = s.rootZ + s.z[i];
+			this.p[0] = ax;
+			this.p[1] = ay;
+			this.p[2] = az;
+			if (env.collide(this.p, WORLD_RADIUS)) {
+				this.pushNode(s, i, this.p[0] - ax, this.p[1] - ay, this.p[2] - az);
 			}
 		}
 	}
 
-	private void collideBodies(KelpStrand s, List<Body> bodies, float dt) {
-		float r = RADIUS;
+	/** Move one node out of the shape it sank into and drop the speed aimed at that shape. */
+	private void pushNode(KelpStrand s, int i, double dx, double dy, double dz) {
+		double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+		if (len < 1.0e-4) {
+			return;
+		}
+		float nx = (float) (dx / len);
+		float ny = (float) (dy / len);
+		float nz = (float) (dz / len);
+		float vx = s.x[i] - s.px[i];
+		float vy = s.y[i] - s.py[i];
+		float vz = s.z[i] - s.pz[i];
+		s.x[i] += (float) dx;
+		s.y[i] += (float) dy;
+		s.z[i] += (float) dz;
+		this.slide(s, i, nx, ny, nz, vx, vy, vz);
+	}
+
+	/** Rewind a node's previous position so only the speed running along the surface survives. */
+	private void slide(KelpStrand s, int i, float nx, float ny, float nz, float vx, float vy, float vz) {
+		// The push points away from the surface, so the speed aimed into it is the component against it.
+		float into = vx * nx + vy * ny + vz * nz;
+		if (into < 0.0F) {
+			vx -= into * nx;
+			vy -= into * ny;
+			vz -= into * nz;
+		}
+		s.px[i] = s.x[i] - vx * SLIDE_RETAINED;
+		s.py[i] = s.y[i] - vy * SLIDE_RETAINED;
+		s.pz[i] = s.z[i] - vz * SLIDE_RETAINED;
+	}
+
+	private void collideBodies(KelpStrand s, List<Body> bodies, float dt, Env env) {
+		float r = WORLD_RADIUS;
 		for (Body b : bodies) {
 			if (!s.overlaps(b.x0() - r, b.y0() - r, b.z0() - r, b.x1() + r, b.y1() + r, b.z1() + r)) {
 				continue;
@@ -210,28 +255,66 @@ final class KelpSim {
 				double wx = s.rootX + s.x[i];
 				double wy = s.rootY + s.y[i];
 				double wz = s.rootZ + s.z[i];
-				if (wx < b.x0() - r || wx > b.x1() + r || wy < b.y0() - r || wy > b.y1() + r || wz < b.z0() - r || wz > b.z1() + r) {
+				this.faces[0] = wx - (b.x0() - r);
+				this.faces[1] = (b.x1() + r) - wx;
+				this.faces[2] = wy - (b.y0() - r);
+				this.faces[3] = (b.y1() + r) - wy;
+				this.faces[4] = wz - (b.z0() - r);
+				this.faces[5] = (b.z1() + r) - wz;
+				if (this.faces[0] <= 0.0 || this.faces[1] <= 0.0 || this.faces[2] <= 0.0 || this.faces[3] <= 0.0
+					|| this.faces[4] <= 0.0 || this.faces[5] <= 0.0) {
 					continue;
 				}
-				double toX0 = wx - (b.x0() - r);
-				double toX1 = (b.x1() + r) - wx;
-				double toZ0 = wz - (b.z0() - r);
-				double toZ1 = (b.z1() + r) - wz;
-				double m = Math.min(Math.min(toX0, toX1), Math.min(toZ0, toZ1));
-				if (m == toX0) {
-					s.x[i] -= (float) toX0;
-				} else if (m == toX1) {
-					s.x[i] += (float) toX1;
-				} else if (m == toZ0) {
-					s.z[i] -= (float) toZ0;
+				// The shallowest way out is usually the right one, but it can aim straight into a wall
+				// or the seabed, so each exit is checked against world shapes and the cheapest exit that
+				// lands free wins.
+				int best = -1;
+				double bestDepth = 0.0;
+				for (int f = 0; f < 6; f++) {
+					double depth = this.faces[f];
+					if (depth <= 0.0 || best >= 0 && depth >= bestDepth - 1.0e-3) {
+						continue;
+					}
+					if (this.landsInSolid(env, wx, wy, wz, f, depth)) {
+						continue;
+					}
+					best = f;
+					bestDepth = depth;
+				}
+				if (best < 0) {
+					best = 3;
+					bestDepth = this.faces[3];
+					for (int f = 0; f < 6; f++) {
+						if (this.faces[f] < bestDepth) {
+							best = f;
+							bestDepth = this.faces[f];
+						}
+					}
+				}
+				int axis = best >> 1;
+				double push = bestDepth;
+				if (axis == 0) {
+					s.x[i] += (best & 1) == 0 ? (float) -push : (float) push;
+				} else if (axis == 1) {
+					s.y[i] += (best & 1) == 0 ? (float) -push : (float) push;
 				} else {
-					s.z[i] += (float) toZ1;
+					s.z[i] += (best & 1) == 0 ? (float) -push : (float) push;
 				}
 				s.px[i] -= (float) (b.vx() * 0.6 * share);
 				s.py[i] -= (float) (b.vy() * 0.6 * share);
 				s.pz[i] -= (float) (b.vz() * 0.6 * share);
 			}
 		}
+	}
+
+	/** Whether shoving a node out through one face of a body parks it inside world geometry instead. */
+	private boolean landsInSolid(Env env, double wx, double wy, double wz, int face, double depth) {
+		int axis = face >> 1;
+		this.p[0] = wx;
+		this.p[1] = wy;
+		this.p[2] = wz;
+		this.p[axis] += (face & 1) == 0 ? -depth : depth;
+		return env.collide(this.p, CLEARANCE);
 	}
 
 	private void hashSegments(List<KelpStrand> strands) {
