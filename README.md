@@ -4,7 +4,7 @@
 > It is *not* the original mod, and it is not endorsed by Skaffy or by Mojang.
 > All original code, assets, design and the "Realistic Water" name belong to Skaffy.
 
-**Original mod:** https://github.com/sskaffy/Realistic-Water — created and maintained by **Skaffy**
+**Original mod:** https://github.com/sskaffy/Realistic-Water — created and maintained by **Skaffy**.
 **This fork:** https://github.com/thy-thy-thy/Realistic-Water — maintained by **thy-thy-thy**, with added physics and rendering work
 
 ![Project Screenshot](images/1.png)
