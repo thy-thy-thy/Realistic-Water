@@ -1,75 +1,106 @@
-# Realistic Water
-A Minecraft mod that adds a lot of cool, realistic stuff from Minecraft Blender animations.
+# Realistic Water — Fork
+
+> **This repository is a modified fork of Realistic Water, the original mod by Skaffy.**
+> It is *not* the original mod, and it is not endorsed by Skaffy or by Mojang.
+> All original code, assets, design and the "Realistic Water" name belong to Skaffy.
+
+**Original mod:** https://github.com/sskaffy/Realistic-Water — created and maintained by **Skaffy**
+**This fork:** https://github.com/thy-thy-thy/Realistic-Water — maintained by **thy-thy-thy**, with added physics and rendering work
 
 ![Project Screenshot](images/1.png)
 
 #
 
-How to use:
+## Credits
 
-1. Download the latest version from: https://github.com/sskaffy/Realistic-Water/releases/
-2. Install Fabric (Tutorial: https://docs.fabricmc.net/players/installing-fabric/)
-3. Put the mod to the mods folder
-4. Open the game and set the Graphics API in the Video Settings to Vulkan and then restart the game
-5. Search up "Realistic" in the creative inventory to look at all the items from the mod
-6. Use the "Realistic Convertor" to convert boats, redstone, wobbly blocks, or any full blocks into realistic blocks that have gravity
-8. Grab a realistic block with right click (or shift-right click if normal right click has an interaction with that block)
-9. Grab grass, leaves, kelp with right click or shift-right click for grabbing more at once
-10. Remove realistic things: "/water remove" to remove water and "/water remove <block>" for everything else (op only) 
-11. Use "Water Pump" to move water in ways it couldn't flow by itself (has to be powered by redstone)
-12. Use "Realistic Water Drain" to drain realistic water
-13. Use "Special Sponge" to suck up custom liquids
-13. Customize most things about how things look/move in "/water gui" (or just "/water" if you aren't op)
-14. Turn on Realistic Ocean in "/water" or in sodium settings (this makes oceans look realistic and adds realistic physics to the water)
-15. Make custom liquids in "/water liquids"
-16. Use shaders with Vitrail! Any OF/Iris shaders (even Complementary Shaders) will work, download Vitrail from: https://modrinth.com/mod/vitrail-shaders
+- **Skaffy** — author of the original Realistic Water mod: https://github.com/sskaffy, original project https://github.com/sskaffy/Realistic-Water
+- **thy-thy-thy** — maintainer of this fork (modifications only)
+- https://github.com/claude
+- https://github.com/eva-akselrad
+- https://www.youtube.com/@axocali — Blender Minecraft renders that inspired the look of the mod
+
+The original work, including the water/lava rendering concept, the realistic-block system and the mod name, is Skaffy's. Any credit due to the original author must stay visible in forks, modpacks and pages that use this mod — see the [License](LICENSE).
+
+### What this fork changes
+
+Everything below is *added on top of* Skaffy's original mod; the upstream code is unchanged in intent.
+
+- Full 3D soft-body physics for realistic blocks and cloth
+- Water shading: foam gating, bilateral normal blur, Schlick fresnel, clarity slider, tinted custom liquids
+- Fixed-timestep physics accumulator and ocean simulation LOD radius
+- Per-particle fluid sleeping and awake-particle compaction for GPU fluid dispatch
+- Lava thermodynamics: viscosity, heat-modulated crust and veins, GPU embers above hot lava
+- Idle gating for grass, kelp and tree-leaf simulation
+- Performance: chunk bucketing of realistic bodies, cached collision shapes, a soft-body rigid broadphase, skipped GPU dispatches when there is no work, `/water profile` and `/water benchmark`
+- Fixes: `/water remove all` purging every simulated system, parked water / frozen lava / frozen slime, cloth sinking through surfaces, kelp and banner fabric clipping, flames reigniting after removal
+- `/water` settings reset action
+
+See the git history for the full list.
 
 #
 
-### What the mod contains:
+## Downloads
+
+1. **This fork:** https://github.com/thy-thy-thy/Realistic-Water/releases/
+2. **Original mod by Skaffy:** https://github.com/sskaffy/Realistic-Water/releases/
+
+Use the fork build if you want the changes above; use Skaffy's build for the unmodified original.
+
+#
+
+## How to use
+
+1. Install Fabric (Tutorial: https://docs.fabricmc.net/players/installing-fabric/)
+2. Put the mod jar in your `mods` folder
+3. Open the game and set the Graphics API in Video Settings to **Vulkan**, then restart the game
+4. Search "Realistic" in the creative inventory to find the mod's items
+5. Use the **Realistic Convertor** to convert boats, redstone, wobbly blocks or any full blocks into realistic blocks with gravity
+6. Grab a realistic block with right click (shift-right click if normal right click interacts with that block)
+7. Grab grass, leaves, kelp with right click or shift-right click for multiple at once
+8. Remove realistic things: `/water remove` for water, `/water remove <block>` for everything else (op only)
+9. Use **Water Pump** to move water in ways it cannot flow by itself (needs redstone power)
+10. Use **Realistic Water Drain** to drain realistic water
+11. Use **Special Sponge** to suck up custom liquids
+12. Customise appearance and physics in `/water gui` (or just `/water` if you are not op)
+13. Turn on Realistic Ocean in `/water` or in the Sodium settings (realistic ocean rendering plus realistic water physics)
+14. Make custom liquids in `/water liquids`
+15. Use shaders with Vitrail — any OF/Iris shader (including Complementary Shaders) works. Download Vitrail: https://modrinth.com/mod/vitrail-shaders
+
+#
+
+## What the mod contains
 
 - Realistic water
 - Custom liquids
-- Small Bucket of Realistic water (puts down only 1 block of realistic water instead of an infinite source)
-- Realistic water boiling, moving with pumps, ultra realistic physics, reacting to entities, swim in it, react to realistic blocks
-- Realistic blocks (can be obtained by right clicking a Realistic Convertor and putting any block inside)
-- Realistic blocks can be grabbed with right click, to bypass how heavy things you can grab turn on "OP Grabbing"
-- Realistic grass
-- Realistic grass can be grabbed with right click or shift-right click for grabbing multiple at once
-- Realistic tree leaves
-- Realistic tree leaves can be grabbed with right click or shift-right click for grabbing multiple at once
-- Realistic boat, works the best with realistic water, can be obtained via the Realistic Convertor
-- Realistic lava, burns things, converts into cobblestone on realistic water contact, burns flameable realistic blocks, burns leaves
-- Realistic sand
-- Realistic leaves
-- Realistic slime
-- Wobbly slime and honey
-- Wobbly slime and honey react to realistic blocks, players, entities
-- Wobbly slime and honey can be converted into realistic blocks
-- Realistic Fire
-- Realistic fire for furnace, torch, campfire, candle
-- Realistic snow
-- Realistic snowball
-- Realistic ice toggle for vanilla ice
-- Realistic ice for realistic water (can be obtained if the water is freezing)
-- Realistic slush for realistic water (can be obtained if the water is almost freezing)
-- Realistic things react to TNT (you can grab a realistic TNT and throw it)
-- Realistic rain that the realistic water reacts to and the rain feeds the water (makes steam in lava)
-- Realistic Water Drain (drins realistic water)
+- Small Bucket of Realistic Water (places 1 block instead of an infinite source)
+- Realistic water boiling, pump-driven flow, physics, entity reactions, swimming, reactions with realistic blocks
+- Realistic blocks (made with the Realistic Convertor)
+- Realistic blocks can be grabbed with right click; turn on "OP Grabbing" to grab heavier things
+- Realistic grass, grabbable with right click or shift-right click
+- Realistic tree leaves, grabbable with right click or shift-right click
+- Realistic boat, works best with realistic water, made via the Realistic Convertor
+- Realistic lava: burns things, converts to cobblestone on contact with realistic water, burns flammable realistic blocks and leaves
+- Realistic sand, leaves, slime
+- Wobbly slime and honey that react to realistic blocks, players and entities, and can be converted into realistic blocks
+- Realistic fire, including furnace, torch, campfire and candle fire
+- Realistic snow and snowball
+- Realistic ice toggle for vanilla ice, realistic ice for realistic water (when freezing) and realistic slush (when almost freezing)
+- Realistic things react to TNT (grab realistic TNT and throw it)
+- Realistic rain that realistic water reacts to and that feeds the water (makes steam in lava)
+- Realistic Water Drain
 - Sodium menu support
-- Clip rendering and packing it into a mp4 with ffmpeg (the mod doesnt contain ffmpeg, you have to download it manually though you only need this if you wanna render clips inside the mod. you can just use obs)
-- Water pumps, moves the water from its input to its output when powered by redstone (you can change the speed of it by right clicking on it) (realistic pump works in realistic ocean)
-- Water starts disappearing after being boiled for too long on too high temperature
-- Water makes steam, boiling sounds, boiling particles on high temperature
-- Water heats up by being too close to hot things like Magma Block, Campfire, Lava, Fire
-- Too hot water damages you if you are inside
-- Water cools down by having cold blocks around it like Ice, Snow Block, Snow or being in cold biomes. Putting more water in hot water will just make warm water which then cools down to the biome's temperature
-- Realistic things like water, lava can go through any portals
-- Vitrail shader loader support (Vitrail can load in any OF/Iris shader on Vulkan)
-- Realistic Ocean, changes how the oceans render plus it reacts to entities/realistic items from this mod
-- Realistic kelp, its a toggle you can turn on/off in "/water" it lets you grab a kelp, move it, and it will react to things around it
+- Clip rendering packed into an mp4 with ffmpeg (ffmpeg is **not** bundled; only needed for rendering clips inside the mod — OBS also works)
+- Water pumps moving water from input to output when powered by redstone (speed adjustable by right click; the realistic pump works in realistic ocean)
+- Water disappears after boiling too long at too high a temperature
+- Steam, boiling sounds and boiling particles at high temperature
+- Water heats up near hot blocks (magma block, campfire, lava, fire); too-hot water damages you while you are inside it
+- Water cools near cold blocks (ice, snow block, snow) or in cold biomes; adding water to hot water makes warm water that cools to the biome temperature
+- Realistic water and lava can pass through portals
+- Vitrail shader loader support (Vitrail loads any OF/Iris shader on Vulkan)
+- Realistic Ocean with entity and realistic-item interaction
+- Realistic kelp (toggle in `/water`) — grab it, move it, and it reacts to its surroundings
 
-**Showcase:** https://www.youtube.com/watch?v=GG2-psEHUI4 (this is the old one, new is coming soon)
+**Showcase:** https://www.youtube.com/watch?v=GG2-psEHUI4 (older showcase; a new one is coming soon)
 
 #
 
@@ -85,4 +116,4 @@ How to use:
 
 ![Project Screenshot](images/5.png)
 
-Credits: https://github.com/claude, https://github.com/eva-akselrad, https://www.youtube.com/@axocali
+#
