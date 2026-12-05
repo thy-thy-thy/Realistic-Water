@@ -15,6 +15,8 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
@@ -74,6 +76,7 @@ public class WaterSettingsScreen extends Screen {
 	private final List<String> categories = WaterSettingsInfo.categories();
 	private final List<SettingEntry> scrollEntries = new ArrayList<>();
 	private final List<AbstractWidget> staticWidgets = new ArrayList<>();
+	private final List<CategoryRow> categoryRows = new ArrayList<>();
 
 	private @Nullable EditBox searchBox;
 	private double scrollOffset;
@@ -165,33 +168,49 @@ public class WaterSettingsScreen extends Screen {
 		this.settingsTop = contentTop + WIDGET_HEIGHT + 5 + TEXT_LINE + 3;
 		this.settingsBottom = paneBottom - 4;
 
+		// Category rows are real widgets, so clicking one goes through the normal widget dispatch
+		// instead of a hand-written rectangle that could disagree with where the row is drawn.
+		this.categoryRows.clear();
+		for (String name : this.categories) {
+			this.categoryRows.add(this.addWidget(new CategoryRow(name)));
+		}
+		this.layoutCategoryRows();
+
 		// Footer buttons span the whole panel.
 		int gap = 4;
-		int buttonW = (this.panelW - PADDING * 2 - gap * 2) / 3;
+		int buttonW = (this.panelW - PADDING * 2 - gap * 3) / 4;
 		int buttonX = this.panelX + PADDING;
 
-		Button reset = Button.builder(Component.translatable("realistic-water.settings.resetCategory"), button -> {
-			for (String name : WaterSettingsInfo.names(this.category)) {
-				try {
-					WaterSettings.reset(name);
-				} catch (ReflectiveOperationException | NumberFormatException e) {
-					RealisticWater.LOGGER.warn("Couldn't reset {}", name, e);
-				}
-			}
-			syncVulkanGlobals();
-			this.minecraft.gui.setScreen(new WaterSettingsScreen(this.lastScreen, this.category));
-		}).bounds(buttonX, this.footerY, buttonW, FOOTER_HEIGHT).build();
+		Button reset = Button.builder(Component.translatable("realistic-water.settings.resetCategory"),
+			button -> {
+				this.resetCategory();
+				this.minecraft.gui.setScreen(new WaterSettingsScreen(this.lastScreen, this.category));
+			}).bounds(buttonX, this.footerY, buttonW, FOOTER_HEIGHT).build();
 		reset.setTooltip(Tooltip.create(Component.translatable("realistic-water.settings.resetCategory.tooltip")));
 		this.staticWidgets.add(this.addRenderableWidget(reset));
+
+		Button resetAll = Button.builder(Component.translatable("realistic-water.settings.resetAll"), button ->
+			this.minecraft.gui.setScreen(new ConfirmScreen(yes -> {
+				if (yes) {
+					this.resetEveryCategory();
+				}
+				this.minecraft.gui.setScreen(new WaterSettingsScreen(this.lastScreen, this.category));
+			}, Component.translatable("realistic-water.settings.resetAll.confirm.title"),
+				Component.translatable("realistic-water.settings.resetAll.confirm.body"),
+				Component.translatable("realistic-water.settings.resetAll.confirm.yes"),
+				CommonComponents.GUI_CANCEL)))
+			.bounds(buttonX + (buttonW + gap), this.footerY, buttonW, FOOTER_HEIGHT).build();
+		resetAll.setTooltip(Tooltip.create(Component.translatable("realistic-water.settings.resetAll.tooltip")));
+		this.staticWidgets.add(this.addRenderableWidget(resetAll));
 
 		Button liquids = Button.builder(Component.literal("Liquids..."),
 			button -> this.minecraft.gui.setScreen(new me.skaffy.client.liquid.LiquidEditorScreen(
 				() -> new WaterSettingsScreen(this.lastScreen, this.category))))
-			.bounds(buttonX + buttonW + gap, this.footerY, buttonW, FOOTER_HEIGHT).build();
+			.bounds(buttonX + (buttonW + gap) * 2, this.footerY, buttonW, FOOTER_HEIGHT).build();
 		this.staticWidgets.add(this.addRenderableWidget(liquids));
 
 		this.staticWidgets.add(this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> this.onClose())
-			.bounds(buttonX + (buttonW + gap) * 2, this.footerY, buttonW, FOOTER_HEIGHT).build()));
+			.bounds(buttonX + (buttonW + gap) * 3, this.footerY, buttonW, FOOTER_HEIGHT).build()));
 
 		this.rebuildSettingList();
 	}
@@ -249,6 +268,42 @@ public class WaterSettingsScreen extends Screen {
 		this.categoryScroll = Math.clamp(this.categoryScroll, 0, Math.max(0, content - view));
 	}
 
+	private void layoutCategoryRows() {
+		this.clampCategoryScroll();
+		for (int i = 0; i < this.categoryRows.size(); i++) {
+			CategoryRow row = this.categoryRows.get(i);
+			int y = this.categoryTop + (i * CATEGORY_ROW) - this.categoryScroll;
+			row.setX(this.categoryX);
+			row.setY(y);
+			row.setWidth(this.categoryW);
+			row.visible = y + CATEGORY_ROW > this.categoryTop && y < this.categoryBottom;
+		}
+	}
+
+	private void resetCategory() {
+		for (String name : WaterSettingsInfo.names(this.category)) {
+			try {
+				WaterSettings.reset(name);
+			} catch (ReflectiveOperationException | NumberFormatException e) {
+				RealisticWater.LOGGER.warn("Couldn't reset {}", name, e);
+			}
+		}
+		syncVulkanGlobals();
+	}
+
+	private void resetEveryCategory() {
+		WaterSettings.resetAll();
+		syncVulkanGlobals();
+	}
+
+	private void selectCategory(String name) {
+		if (lastSearch.isEmpty() && name.equals(this.category)) {
+			return;
+		}
+		lastSearch = "";
+		this.minecraft.gui.setScreen(new WaterSettingsScreen(this.lastScreen, name));
+	}
+
 	private void layoutScrollWidgets() {
 		int width = this.settingsW - 6;
 		for (int i = 0; i < this.scrollEntries.size(); i++) {
@@ -269,7 +324,7 @@ public class WaterSettingsScreen extends Screen {
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		if (this.inside(mouseX, mouseY, this.categoryX, this.categoryTop, this.categoryW, this.categoryBottom - this.categoryTop)) {
 			this.categoryScroll -= (int) Math.round(scrollY * CATEGORY_ROW * 2);
-			this.clampCategoryScroll();
+			this.layoutCategoryRows();
 			return true;
 		}
 		if (this.inside(mouseX, mouseY, this.settingsX, this.settingsTop, this.settingsW, this.viewHeight())) {
@@ -290,16 +345,8 @@ public class WaterSettingsScreen extends Screen {
 			return true;
 		}
 
-		if (event.button() == 0
-			&& this.inside(event.x(), event.y(), this.categoryX, this.categoryTop, this.categoryW, this.categoryBottom - this.categoryTop)) {
-			int index = (int) ((event.y() - this.categoryTop + this.categoryScroll) / CATEGORY_ROW);
-			if (index >= 0 && index < this.categories.size()) {
-				String selected = this.categories.get(index);
-				lastSearch = "";
-				this.minecraft.gui.setScreen(new WaterSettingsScreen(this.lastScreen, selected));
-				return true;
-			}
-		}
+		// Left-clicks reach the widgets through {@code super.mouseClicked}: the category rows are widgets
+		// too, so selecting a category is a normal button press rather than a coordinate guess.
 
 		// Middle-click a setting to reset just that setting.
 		if (event.button() == 2
@@ -366,27 +413,12 @@ public class WaterSettingsScreen extends Screen {
 			this.categoryX, this.categoryTop - TEXT_LINE - 3, COLOR_TEXT_ACCENT);
 
 		int view = Math.max(1, this.categoryBottom - this.categoryTop);
-		this.clampCategoryScroll();
+		this.layoutCategoryRows();
 		graphics.enableScissor(this.categoryX, this.categoryTop, this.categoryX + this.categoryW, this.categoryBottom);
-		boolean searching = !lastSearch.trim().isEmpty();
-		boolean hoverList = this.inside(mouseX, mouseY, this.categoryX, this.categoryTop, this.categoryW, view);
-		int hovered = hoverList ? (int) ((mouseY - this.categoryTop + this.categoryScroll) / CATEGORY_ROW) : -1;
-
-		for (int i = 0; i < this.categories.size(); i++) {
-			int y = this.categoryTop + (i * CATEGORY_ROW) - this.categoryScroll;
-			if (y + CATEGORY_ROW < this.categoryTop || y > this.categoryBottom) {
-				continue;
+		for (CategoryRow row : this.categoryRows) {
+			if (row.visible) {
+				row.extractRenderState(graphics, mouseX, mouseY, 0.0F);
 			}
-			String name = this.categories.get(i);
-			boolean selected = !searching && name.equals(this.category);
-			if (i == hovered) {
-				graphics.fill(this.categoryX, y, this.categoryX + this.categoryW, y + CATEGORY_ROW - 1, COLOR_ROW_HOVER);
-			} else if (selected) {
-				graphics.fill(this.categoryX, y, this.categoryX + this.categoryW, y + CATEGORY_ROW - 1, COLOR_SELECTED);
-			}
-			int color = selected ? COLOR_TEXT_ACCENT : (searching ? COLOR_TEXT_DIM : COLOR_TEXT);
-			graphics.text(this.font, Component.literal(fit(this.font, name, this.categoryW - 8)),
-				this.categoryX + 5, y + 4, color);
 		}
 		graphics.disableScissor();
 		this.drawScrollbar(graphics, this.categoryX + this.categoryW + 1, this.categoryTop, view,
@@ -715,6 +747,52 @@ public class WaterSettingsScreen extends Screen {
 		@Override
 		protected void applyValue() {
 			set(this.info.name(), format(this.info, this.picked()));
+		}
+	}
+
+	/**
+	 * A row of the category pane. It is a widget rather than painted text so that a left-click lands
+	 * through Minecraft's own widget dispatch, and keyboard navigation can reach the categories too.
+	 */
+	private final class CategoryRow extends AbstractWidget {
+		private final String name;
+
+		CategoryRow(String name) {
+			super(WaterSettingsScreen.this.categoryX, WaterSettingsScreen.this.categoryTop,
+				WaterSettingsScreen.this.categoryW, CATEGORY_ROW, Component.literal(name));
+			this.name = name;
+		}
+
+		@Override
+		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+			boolean searching = !lastSearch.trim().isEmpty();
+			boolean selected = !searching && this.name.equals(WaterSettingsScreen.this.category);
+			int x = this.getX();
+			int y = this.getY();
+			int bottom = y + CATEGORY_ROW - 1;
+			if (this.isHovered()) {
+				graphics.fill(x, y, x + this.getWidth(), bottom, COLOR_ROW_HOVER);
+			} else if (selected) {
+				graphics.fill(x, y, x + this.getWidth(), bottom, COLOR_SELECTED);
+			}
+			int color = selected ? COLOR_TEXT_ACCENT : (searching ? COLOR_TEXT_DIM : COLOR_TEXT);
+			graphics.text(WaterSettingsScreen.this.font,
+				Component.literal(fit(WaterSettingsScreen.this.font, this.name, this.getWidth() - 8)), x + 5, y + 4, color);
+		}
+
+		@Override
+		public boolean isMouseOver(double mouseX, double mouseY) {
+			return this.visible && super.isMouseOver(mouseX, mouseY);
+		}
+
+		@Override
+		public void onClick(MouseButtonEvent event, boolean doubleClick) {
+			selectCategory(this.name);
+		}
+
+		@Override
+		protected void updateWidgetNarration(NarrationElementOutput output) {
+			this.defaultButtonNarrationText(output);
 		}
 	}
 }

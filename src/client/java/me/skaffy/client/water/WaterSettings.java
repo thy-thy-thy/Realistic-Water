@@ -609,6 +609,29 @@ public final class WaterSettings {
 		}
 	}
 
+	/**
+	 * Reset every setting to its default, in every category. Performance mode is reset first so the
+	 * values it is holding on behalf of the user are handed back before the defaults are written,
+	 * instead of coming back over them afterwards.
+	 */
+	public static void resetAll() {
+		try {
+			reset("performanceMode");
+		} catch (ReflectiveOperationException | NumberFormatException e) {
+			RealisticWater.LOGGER.warn("Couldn't reset performance mode", e);
+		}
+		for (String name : fields().keySet()) {
+			if ("performanceMode".equals(name)) {
+				continue;
+			}
+			try {
+				reset(name);
+			} catch (ReflectiveOperationException | NumberFormatException e) {
+				RealisticWater.LOGGER.warn("Couldn't reset {}", name, e);
+			}
+		}
+	}
+
 	public static Map<String, Field> fields() {
 		Map<String, Field> out = new TreeMap<>();
 		for (Field f : WaterSettings.class.getFields()) {
