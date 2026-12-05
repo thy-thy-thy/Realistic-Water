@@ -1,33 +1,13 @@
-Copyright (c) 2026 Skaffy. All rights reserved.
+## License
 
-Original project: https://github.com/sskaffy/Realistic-Water
+See [LICENSE](LICENSE). In short:
 
-You MAY:
-- Include this mod, unmodified, in any modpack, public or private.
-- Use this mod on any server (including servers with paid ranks/perks)
-  and in videos/streams.
-- Earn money from modpacks containing this mod through platform reward
-  programs (e.g. CurseForge, Modrinth).
-- Fork this mod: modify the source code and distribute your modified
-  version, as long as you follow the fork conditions below.
+- The **original mod** stays © Skaffy; this fork's **changes** © thy-thy-thy.
+- You may use the mod on servers, in videos/streams, and include it unmodified in modpacks, including monetised modpacks on CurseForge/Modrinth reward programs.
+- You may fork it, but you must credit Skaffy as the original author, link the original project, say it is a modified version, and keep this same license intact.
+- You may **not** sell the mod, any fork, or any pack containing them, re-upload the unmodified mod outside a pack, or claim the work as your own.
+- No warranty; no liability for damage, data loss or world corruption.
 
-Fork conditions. Any fork or modified version must:
-- Clearly credit Skaffy as the author of the original mod.
-- Include a visible link to the original project on its mod page and
-  in its README or description.
-- State clearly that it is a modified version and not the original mod.
-- Be distributed under this same license, with this notice kept intact.
+Third-party parts: Fabric Loader, Fabric API, Minecraft, Sodium and Vitrail are separate projects under their own licenses and are not relicensed by this mod. Sodium and Vitrail are used as compile-time references only and are not bundled.
 
-You MAY NOT:
-- Sell this mod, any fork of it, or any modpack containing either, or
-  put any of them behind a paywall (including paid early access).
-- Reupload this mod unmodified outside of a modpack, or bundle it inside
-  another mod (list it as a dependency instead).
-- Copy substantial portions of the source code into other projects,
-  except as a fork that follows the conditions above.
-- Claim this mod, or the original work within a fork, as your own.
-
-Modpacks including this mod must link back to the original mod page.
-
-THIS MOD IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. THE AUTHOR
-IS NOT LIABLE FOR ANY DAMAGES, DATA LOSS, OR ISSUES ARISING FROM ITS USE.
+This project is not affiliated with Mojang or Microsoft. Minecraft is a trademark of Mojang AB; using this mod is also subject to Mojang's End User License Agreement.
